@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "b2b-core"
+version = "0.1.0"
+description = "Shared PostgreSQL models, Alembic migrations, and Redis queue primitives for Cross-Border B2B Outbound Workbench"
+requires-python = ">=3.11"
+dependencies = [
+    "sqlalchemy>=2.0.35,<3.0",
+    "psycopg[binary]>=3.2.0,<4.0",
+    "alembic>=1.13.3,<2.0",
+    "pydantic>=2.9.0,<3.0",
+    "pydantic-settings>=2.5.0,<3.0",
+    "redis>=5.1.0,<6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["b2b_core*"]

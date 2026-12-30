@@ -1,0 +1,374 @@
+"""Pydantic v2 API request and response models."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class EmailVerificationOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    source_page: str | None = None
+    syntax_valid: bool
+    has_mx_records: bool
+    mx_records: list[str] | None = None
+    is_disposable: bool
+    is_role_account: bool
+    is_catch_all: bool
+    smtp_reachable: bool | None = None
+    smtp_deliverable: bool | None = None
+    smtp_response: str | None = None
+    mocked: bool
+    status: str
+    verified_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AIEnrichmentOut(BaseModel):
+    id: uuid.UUID
+    raw_markdown_summary: str | None = None
+    crawled_urls: list[str] = []
+    company_type: str | None = None
+    main_products: list[str] = []
+    icp_score: int | None = None
+    icp_passed: bool | None = None
+    icp_reason: str | None = None
+    icp_breakdown: dict[str, Any] | None = None
+    icebreaker: str | None = None
+    icebreaker_edited: bool = False
+    llm_model: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class SurveyResponseOut(BaseModel):
+    id: uuid.UUID
+    lead_id: uuid.UUID
+    typebot_result_id: str | None = None
+    purchase_volume: str | None = None
+    pain_points: str | None = None
+    budget_range: str | None = None
+    raw_answers: dict[str, Any] = {}
+    submitted_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class IntentSignalSummaryOut(BaseModel):
+    id: uuid.UUID
+    source_platform: str
+    source_url: str
+    author_handle: str | None = None
+    title: str
+    ai_intent_score: int
+    ai_pain_point: str | None = None
+    suggested_angle: str | None = None
+    detected_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class LeadOut(BaseModel):
+    id: uuid.UUID
+    company_name: str
+    category: str | None = None
+    country: str | None = None
+    city: str | None = None
+    address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    timezone: str | None = None
+    phone: str | None = None
+    phone_e164: str | None = None
+    wa_status: str = "UNKNOWN"
+    wa_checked_at: dt.datetime | None = None
+    website_url: str | None = None
+    google_maps_url: str | None = None
+    rating: float | None = None
+    review_count: int | None = None
+    source: str
+    lead_source: str = "GOOGLE_MAPS"
+    status: str
+    intent_level: str
+    icp_score: int | None = None
+    icp_override: bool = False
+    snooze_until: dt.datetime | None = None
+    ooo_reschedule_count: int = 0
+    primary_email: str | None = None
+    notes: str | None = None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+    ai_enrichment: AIEnrichmentOut | None = None
+    email_verifications: list[EmailVerificationOut] = []
+    intent_signals: list[IntentSignalSummaryOut] = []
+    calcom_booking_url: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class LeadUpdateIn(BaseModel):
+    status: str | None = None
+    intent_level: str | None = None
+    notes: str | None = None
+
+
+class IcebreakerUpdateIn(BaseModel):
+    icebreaker: str = Field(..., min_length=1, max_length=2000)
+
+
+class EnrichTriggerIn(BaseModel):
+    lead_ids: list[uuid.UUID] = Field(..., min_length=1)
+    sync: bool = False
+
+
+class SendingAccountCreateIn(BaseModel):
+    label: str = Field(..., min_length=1, max_length=128)
+    from_name: str = Field(..., min_length=1, max_length=128)
+    email: str = Field(..., min_length=3, max_length=320)
+    smtp_host: str
+    smtp_port: int = 587
+    smtp_use_tls: bool = True
+    smtp_username: str
+    smtp_password: str
+    imap_host: str
+    imap_port: int = 993
+    imap_use_ssl: bool = True
+    imap_username: str
+    imap_password: str
+    daily_limit: int = Field(default=40, ge=1, le=200)
+    is_active: bool = True
+
+
+class SendingAccountUpdateIn(BaseModel):
+    label: str | None = None
+    from_name: str | None = None
+    daily_limit: int | None = Field(default=None, ge=1, le=200)
+    health_status: str | None = None
+    is_active: bool | None = None
+
+
+class SendingAccountOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    from_name: str
+    email: str
+    smtp_host: str
+    smtp_port: int
+    imap_host: str
+    imap_port: int
+    daily_limit: int
+    sent_today: int
+    consecutive_errors: int
+    bounces_today: int
+    health_status: str
+    last_error: str | None = None
+    is_active: bool
+    last_sent_at: dt.datetime | None = None
+    last_imap_sync_at: dt.datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class SuppressionCreateIn(BaseModel):
+    email: str | None = None
+    domain: str | None = None
+    phone_e164: str | None = None
+    reason: str = "MANUAL_DNC"
+    notes: str | None = None
+
+
+class SuppressionOut(BaseModel):
+    id: uuid.UUID
+    email: str | None = None
+    domain: str | None = None
+    phone_e164: str | None = None
+    reason: str
+    notes: str | None = None
+    created_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SequenceStepIn(BaseModel):
+    step_number: int = Field(..., ge=1)
+    delay_days: int = Field(default=0, ge=0)
+    subject_template: str = Field(..., min_length=1, max_length=255)
+    body_template: str = Field(..., min_length=1)
+
+
+class SequenceCreateIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    description: str | None = None
+    steps: list[SequenceStepIn] = Field(..., min_length=1)
+    min_delay_seconds: int = Field(default=180, ge=10)
+    max_delay_seconds: int = Field(default=480, ge=10)
+    survey_base_url: str | None = None
+
+
+class SequenceUpdateIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    steps: list[SequenceStepIn] | None = None
+    min_delay_seconds: int | None = Field(default=None, ge=10)
+    max_delay_seconds: int | None = Field(default=None, ge=10)
+    survey_base_url: str | None = None
+
+
+class SequenceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None = None
+    status: str
+    steps: list[dict[str, Any]]
+    min_delay_seconds: int
+    max_delay_seconds: int
+    survey_base_url: str | None = None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SequenceEnrollIn(BaseModel):
+    lead_ids: list[uuid.UUID] | None = None
+
+
+class EmailLogOut(BaseModel):
+    id: uuid.UUID
+    lead_id: uuid.UUID
+    sequence_id: uuid.UUID | None = None
+    sending_account_id: uuid.UUID | None = None
+    step_number: int
+    recipient_email: str
+    subject: str
+    body_text: str
+    scheduled_at: dt.datetime
+    sent_at: dt.datetime | None = None
+    status: str
+    message_id: str | None = None
+    reply_snippet: str | None = None
+    replied_at: dt.datetime | None = None
+    error_message: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class TypebotWebhookIn(BaseModel):
+    lead_id: uuid.UUID
+    result_id: str | None = None
+    purchase_volume: str | None = None
+    pain_points: str | None = None
+    budget_range: str | None = None
+    answers: dict[str, Any] = Field(default_factory=dict)
+
+
+class ICPConfigOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    is_active: bool
+    product_summary: str
+    target_industries: str
+    disqualify_keywords: str
+    min_score: int
+    faq_knowledge_base: str
+    intent_keywords: list[str] = []
+    calcom_booking_url: str | None = None
+    calcom_min_moq: int | None = 100
+    updated_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ICPConfigUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    product_summary: str | None = None
+    target_industries: str | None = None
+    disqualify_keywords: str | None = None
+    min_score: int | None = Field(default=None, ge=0, le=100)
+    faq_knowledge_base: str | None = None
+    intent_keywords: list[str] | None = None
+    calcom_booking_url: str | None = None
+    calcom_min_moq: int | None = Field(default=None, ge=0, le=1000000)
+
+
+class ReplyDraftUpdateIn(BaseModel):
+    draft_subject: str | None = None
+    draft_body: str | None = None
+    discard: bool = False
+
+
+class SimulateReplyIn(BaseModel):
+    lead_id: uuid.UUID
+    body_text: str = Field(..., min_length=1)
+    subject: str | None = None
+    sender_email: str | None = None
+    message_id: str | None = None
+
+
+class IntentSignalIn(BaseModel):
+    source_platform: str = "OTHER"
+    external_id: str = Field(..., min_length=1, max_length=255)
+    source_url: str = Field(..., min_length=1, max_length=1024)
+    author_handle: str | None = None
+    title: str = Field(..., min_length=1, max_length=512)
+    raw_text: str = Field(..., min_length=1)
+    detected_at: dt.datetime | str | None = None
+
+
+class IntentSignalOut(BaseModel):
+    id: uuid.UUID
+    source_platform: str
+    external_id: str
+    source_url: str
+    author_handle: str | None = None
+    title: str
+    raw_text: str
+    matched_keywords: list[str] = []
+    ai_intent_score: int
+    ai_pain_point: str | None = None
+    suggested_angle: str | None = None
+    status: str
+    promoted_lead_id: uuid.UUID | None = None
+    detected_at: dt.datetime
+    created_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MeetingOut(BaseModel):
+    id: uuid.UUID
+    lead_id: uuid.UUID | None = None
+    cal_booking_uid: str
+    event_type: str | None = None
+    attendee_name: str | None = None
+    attendee_email: str
+    attendee_timezone: str | None = None
+    start_time: dt.datetime
+    end_time: dt.datetime
+    meeting_url: str | None = None
+    status: str
+    needs_manual_attention: bool = False
+    cancellation_reason: str | None = None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+    lead_summary: dict[str, Any] | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class SimulateCalcomBookingIn(BaseModel):
+    event: str = Field(default="BOOKING_CREATED", pattern="^(BOOKING_CREATED|BOOKING_RESCHEDULED|BOOKING_CANCELLED)$")
+    lead_id: uuid.UUID | None = None
+    cal_booking_uid: str | None = None
+    attendee_name: str | None = None
+    attendee_email: str | None = None
+    attendee_timezone: str = "America/New_York"
+    start_time: dt.datetime | None = None
+    end_time: dt.datetime | None = None
+    meeting_url: str = "https://meet.google.com/b2b-export-demo"
+    cancellation_reason: str | None = None

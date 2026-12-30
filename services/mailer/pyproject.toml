@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "b2b-mailer"
+version = "0.1.0"
+description = "Multi-inbox cold email rotation engine, anti-failure guards, and IMAP reply/bounce listener"
+requires-python = ">=3.11"
+dependencies = [
+    "b2b-core",
+    "httpx>=0.27.0,<1.0",
+    "openai>=1.51.0,<2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mailer*"]

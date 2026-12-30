@@ -1,0 +1,4 @@
+input_id,link,title,category,address,phone,website,review_count,review_rating,emails,cid,latitude,longitude
+q1,https://maps.google.com/?cid=10001,SunPeak Solar Distributors LLC,Solar energy equipment supplier,"1420 Congress Ave, Austin, TX 78701, USA",+1-512-555-0142,https://sunpeaksolar.example.com,84,4.7,,10001,30.2747,-97.7404
+q1,https://maps.google.com/?cid=10002,AlpenPfote Pet Boutique GmbH,Pet supply store,"Leopoldstrasse 48, 80802 Muenchen, Germany",+49-89-5550192,https://alpenpfote.example.de,132,4.8,hello@alpenpfote.example.de,10002,48.1578,11.5844
+q1,https://maps.google.com/?cid=10003,Southern Cross Coffee Roasters,Coffee wholesaler,"215 Flinders Ln, Melbourne VIC 3000, Australia",+61-3-5550-0188,https://southerncrosscoffee.example.com.au,210,4.9,,10003,-37.8165,144.9668

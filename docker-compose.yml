@@ -1,0 +1,212 @@
+services:
+  # ============================================================================
+  # Core Infrastructure: PostgreSQL + Redis
+  # ============================================================================
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: b2b-crm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-b2b_crm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-b2b_crm_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-b2b_crm}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-b2b_crm} -d ${POSTGRES_DB:-b2b_crm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: b2b-crm-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ============================================================================
+  # Module 1 (Optional Profile): Gosom Google Maps Scraper
+  # Run on demand: `docker compose --profile scraper run --rm gosom-scraper`
+  # ============================================================================
+  gosom-scraper:
+    image: gosom/google-maps-scraper:latest
+    container_name: b2b-crm-gosom-scraper
+    profiles: ["scraper"]
+    volumes:
+      - ./infra/gosom:/data
+    command:
+      - -input
+      - /data/sample_queries.txt
+      - -results
+      - /data/results.csv
+      - -depth
+      - "2"
+      - -c
+      - "2"
+      - -email
+
+  # ============================================================================
+  # Module 3: Go Email Verifier (AfterShip/email-verifier pattern)
+  # ============================================================================
+  email-verifier:
+    build:
+      context: ./services/email-verifier
+      dockerfile: Dockerfile
+    container_name: b2b-crm-email-verifier
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      PORT: ${EMAIL_VERIFIER_PORT:-8081}
+      MOCK_SMTP_CHECK: ${MOCK_SMTP_CHECK:-true}
+      SMTP_HELLO_DOMAIN: ${SMTP_HELLO_DOMAIN:-mail.example.com}
+      SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-verify@example.com}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-8}
+    ports:
+      - "${EMAIL_VERIFIER_PORT:-8081}:8081"
+
+  # ============================================================================
+  # Module 2: Crawl4AI Website Enricher + LLM Icebreaker (Python)
+  # ============================================================================
+  enricher:
+    build:
+      context: .
+      dockerfile: services/enricher/Dockerfile
+    container_name: b2b-crm-enricher
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      email-verifier:
+        condition: service_started
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://b2b_crm:b2b_crm_dev_password@postgres:5432/b2b_crm}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      EMAIL_VERIFIER_URL: ${EMAIL_VERIFIER_URL:-http://email-verifier:8081}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      LLM_API_BASE: ${LLM_API_BASE:-https://api.deepseek.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      MOCK_LLM: ${MOCK_LLM:-true}
+      CRAWL_TIMEOUT_SECONDS: ${CRAWL_TIMEOUT_SECONDS:-25}
+      CRAWL_MAX_MARKDOWN_CHARS: ${CRAWL_MAX_MARKDOWN_CHARS:-8000}
+    ports:
+      - "${ENRICHER_PORT:-8001}:8001"
+
+  # ============================================================================
+  # Core Backend API (FastAPI + Alembic + Typebot Webhook + Task Dispatcher)
+  # ============================================================================
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: b2b-crm-api
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://b2b_crm:b2b_crm_dev_password@postgres:5432/b2b_crm}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      EMAIL_VERIFIER_URL: ${EMAIL_VERIFIER_URL:-http://email-verifier:8081}
+      ENRICHER_URL: http://enricher:8001
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      TYPEBOT_WEBHOOK_SECRET: ${TYPEBOT_WEBHOOK_SECRET:-change_me_typebot_secret}
+      TYPEBOT_SURVEY_BASE_URL: ${TYPEBOT_SURVEY_BASE_URL:-https://survey.example.com/b2b-needs}
+      IGNORE_TIMEZONE_WINDOW: ${IGNORE_TIMEZONE_WINDOW:-true}
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  # ============================================================================
+  # Module 4: Cold Email Rotation Engine & IMAP Reply Auto-Stop Worker
+  # ============================================================================
+  mailer:
+    build:
+      context: .
+      dockerfile: services/mailer/Dockerfile
+    container_name: b2b-crm-mailer
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://b2b_crm:b2b_crm_dev_password@postgres:5432/b2b_crm}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      MAILER_DRY_RUN: ${MAILER_DRY_RUN:-true}
+      IGNORE_TIMEZONE_WINDOW: ${IGNORE_TIMEZONE_WINDOW:-true}
+      MAILER_MIN_DELAY_SECONDS: ${MAILER_MIN_DELAY_SECONDS:-180}
+      MAILER_MAX_DELAY_SECONDS: ${MAILER_MAX_DELAY_SECONDS:-480}
+      MAILER_POLL_INTERVAL_SECONDS: ${MAILER_POLL_INTERVAL_SECONDS:-15}
+      IMAP_POLL_INTERVAL_SECONDS: ${IMAP_POLL_INTERVAL_SECONDS:-60}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      TYPEBOT_SURVEY_BASE_URL: ${TYPEBOT_SURVEY_BASE_URL:-https://survey.example.com/b2b-needs}
+
+  # ============================================================================
+  # Unified Workbench Frontend (Next.js App Router + Tailwind + Shadcn/UI)
+  # ============================================================================
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: b2b-crm-web
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+  # ============================================================================
+  # V2.1 (Optional Profile): EvolutionAPI WhatsApp Gateway
+  # Run on demand: `docker compose --profile whatsapp up -d evolution-api`
+  # ============================================================================
+  evolution-api:
+    image: atendai/evolution-api:v2.2.3
+    container_name: b2b-crm-evolution-api
+    profiles: ["whatsapp"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:-change_me_evolution_key}
+      DATABASE_ENABLED: "false"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: ${REDIS_URL:-redis://redis:6379/0}
+      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_URL: http://api:8000/api/webhooks/evolution
+    ports:
+      - "8082:8080"
+    volumes:
+      - evolution_instances:/evolution/instances
+
+volumes:
+  postgres_data:
+  redis_data:
+  evolution_instances:
