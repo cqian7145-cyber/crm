@@ -54,6 +54,14 @@ smoke-test-v2-2: infra-up migrate
 smoke-test-v3: infra-up migrate
 	MOCK_EMBEDDING=true MOCK_LLM=true DOCLING_PARSER_MODE=auto MAILER_DRY_RUN=true ENABLE_DEV_ENDPOINTS=true $(PYTHON) scripts/smoke_test_v3.py
 
+smoke-test-v3-1: infra-up migrate
+	MOCK_ENRICH_PROVIDERS=true MOCK_SMTP_CHECK=true MAILER_DRY_RUN=true IGNORE_TIMEZONE_WINDOW=true $(PYTHON) scripts/smoke_test_v31.py
+
+smoke-test--v3-1: smoke-test-v3-1
+
+smoke-test-v3-2: infra-up migrate
+	MOCK_ESIGN=true DOCUSEAL_WEBHOOK_SECRET=change_me_docuseal_secret ENABLE_DEV_ENDPOINTS=true $(PYTHON) scripts/smoke_test_v32.py
+
 build-full:
 	docker compose --profile full build
 

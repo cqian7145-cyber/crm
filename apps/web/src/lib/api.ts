@@ -102,6 +102,22 @@ export interface MeetingItem {
   } | null;
 }
 
+export interface LeadContact {
+  id: string;
+  lead_id: string;
+  full_name: string;
+  first_name: string | null;
+  job_title: string | null;
+  role_category: "PROCUREMENT" | "OWNER_EXEC" | "OPERATIONS" | "SALES_MGMT" | "GENERAL";
+  email: string;
+  email_verification_id: string | null;
+  linkedin_url: string | null;
+  source_provider: string;
+  is_primary: boolean;
+  confidence_score: number | null;
+  created_at: string;
+}
+
 export interface Lead {
   id: string;
   company_name: string;
@@ -131,6 +147,8 @@ export interface Lead {
     | "REPLIED"
     | "SURVEYED"
     | "MEETING_BOOKED"
+    | "SAMPLE_CONFIRMED"
+    | "DEAL_WON"
     | "DISQUALIFIED";
   intent_level: "UNKNOWN" | "LOW" | "MEDIUM" | "HIGH_INTENT";
   icp_score: number | null;
@@ -139,10 +157,14 @@ export interface Lead {
   ooo_reschedule_count: number;
   primary_email: string | null;
   notes: string | null;
+  deal_value_usd?: number | null;
+  deal_currency?: string;
+  won_at?: string | null;
   created_at: string;
   updated_at: string;
   ai_enrichment: AIEnrichment | null;
   email_verifications: EmailVerification[];
+  contacts?: LeadContact[];
   intent_signals: IntentSignalSummary[];
   calcom_booking_url: string | null;
 }
@@ -159,6 +181,19 @@ export interface DashboardStats {
   total_new_signals_count: number;
   meetings_booked_count: number;
   meetings_cancelled_attention_count: number;
+  sample_confirmed_count?: number;
+  deal_won_count?: number;
+  pending_signatures_count?: number;
+  declined_signatures_count?: number;
+  signed_deal_value_usd?: number;
+  waterfall_today_spend_usd?: number;
+  waterfall_month_spend_usd?: number;
+  waterfall_daily_budget_usd?: number;
+  waterfall_monthly_budget_usd?: number;
+  waterfall_cache_hits_saved?: number;
+  waterfall_cache_savings_usd?: number;
+  waterfall_verified_contacts?: number;
+  waterfall_cpa_usd?: number | null;
   mailer_dry_run: boolean;
   funnel_counts: Record<string, number>;
   email_counts: Record<string, number>;
@@ -190,6 +225,18 @@ export interface ICPConfig {
   intent_keywords: string[];
   calcom_booking_url: string | null;
   calcom_min_moq: number | null;
+  waterfall_enabled: boolean;
+  waterfall_min_icp_score: number;
+  target_buyer_titles: string[];
+  waterfall_daily_budget_usd: number;
+  waterfall_monthly_budget_usd: number;
+  waterfall_cache_ttl_days: number;
+  seller_company_name: string | null;
+  seller_address: string | null;
+  seller_bank_details: string | null;
+  default_payment_terms_sample: string;
+  default_payment_terms_bulk: string;
+  deal_won_webhook_url: string | null;
   updated_at: string;
 }
 
@@ -725,7 +772,277 @@ export const api = {
       rag_citations: RagCitation[];
       pricing_warning: string | null;
     }>(`/api/replies/${replyId}/regenerate-draft`, { method: "POST" }),
+
+  // V3.1 BYOK Waterfall Decision-Maker Enrichment & Cost Ledger
+  getEnrichmentProviders: () => request<EnrichmentProvider[]>("/api/enrichment/providers"),
+
+  updateEnrichmentProvider: (
+    providerKey: string,
+    payload: {
+      is_enabled?: boolean;
+      priority?: number;
+      cost_per_lookup_usd?: number;
+      billing_mode?: string;
+      timeout_sec?: number;
+    }
+  ) =>
+    request<EnrichmentProvider>(`/api/enrichment/providers/${providerKey}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getEnrichmentCosts: (days = 30) =>
+    request<EnrichmentCostStats>(`/api/enrichment/costs?days=${days}`),
+
+  enrichLeadDecisionMaker: (leadId: string, overrideIcpThreshold = true) =>
+    request<WaterfallRunResult>(`/api/leads/${leadId}/enrich-decision-maker`, {
+      method: "POST",
+      body: JSON.stringify({ override_icp_threshold: overrideIcpThreshold }),
+    }),
+
+  batchEnrichDecisionMaker: (leadIds: string[], respectAutoGate = false) =>
+    request<{
+      processed: number;
+      matched: number;
+      total_billed_cost_usd: number;
+      results: WaterfallRunResult[];
+    }>("/api/leads/batch-enrich-decision-maker", {
+      method: "POST",
+      body: JSON.stringify({ lead_ids: leadIds, respect_auto_gate: respectAutoGate }),
+    }),
+
+  getLeadContacts: (leadId: string) =>
+    request<{
+      lead_id: string;
+      contacts: LeadContact[];
+      lookup_logs: EnrichmentLookupLogItem[];
+    }>(`/api/leads/${leadId}/contacts`),
+
+  // V3.2 DocuSeal Sample Agreement / PI E-Sign & Deal Closing
+  createEsignDocument: (payload: {
+    lead_id: string;
+    reply_id?: string | null;
+    doc_type: "SAMPLE_AGREEMENT" | "FORMAL_PI";
+    buyer_company?: string;
+    buyer_name?: string;
+    buyer_email?: string;
+    currency?: string;
+    incoterm: "EXW" | "FOB" | "CIF" | "DDP";
+    payment_terms?: string;
+    line_items: Array<{
+      sku_code: string;
+      product_name: string;
+      qty: number;
+      unit_price: string | number;
+      lead_time_days?: string | null;
+    }>;
+    shipping_fee?: string | number;
+    discount_amount?: string | number;
+    valid_until?: string;
+    notes?: string;
+  }) =>
+    request<ESignDocumentItem>("/api/esign/documents", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getEsignDocuments: (params?: { lead_id?: string; doc_type?: string; status?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.lead_id) sp.set("lead_id", params.lead_id);
+    if (params?.doc_type) sp.set("doc_type", params.doc_type);
+    if (params?.status) sp.set("status", params.status);
+    const qs = sp.toString();
+    return request<ESignDocumentItem[]>(`/api/esign/documents${qs ? `?${qs}` : ""}`);
+  },
+
+  getEsignDocument: (docId: string) => request<ESignDocumentItem>(`/api/esign/documents/${docId}`),
+
+  voidEsignDocument: (docId: string) =>
+    request<ESignDocumentItem>(`/api/esign/documents/${docId}/void`, { method: "POST" }),
+
+  attachSigningLinkToReply: (replyId: string, documentId: string) =>
+    request<{
+      reply_id: string;
+      document_id: string;
+      document_number: string;
+      draft_subject: string | null;
+      draft_body: string | null;
+      draft_status: string;
+    }>(`/api/replies/${replyId}/attach-signing-link`, {
+      method: "POST",
+      body: JSON.stringify({ document_id: documentId }),
+    }),
+
+  simulateDocuSealWebhook: (payload: {
+    document_id: string;
+    event_type: "form.viewed" | "form.completed" | "form.declined" | "submission.expired";
+    decline_reason?: string;
+  }) =>
+    request<{
+      status: string;
+      event_key: string;
+      event_type: string;
+      document_id?: string;
+      document_number?: string;
+      document_status?: string;
+      lead_status?: string;
+      lead_deal_value_usd?: number | null;
+      cancelled_outreach?: { cancelled_emails: number; cancelled_wa: number };
+    }>("/api/dev/simulate-docuseal-webhook", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
+
+export interface ESignLineItem {
+  sku_code: string;
+  product_name: string;
+  qty: number;
+  unit_price: string;
+  line_total: string;
+  lead_time_days: string | null;
+}
+
+export interface ESignDocumentItem {
+  id: string;
+  lead_id: string;
+  reply_id: string | null;
+  document_number: string;
+  doc_type: "SAMPLE_AGREEMENT" | "FORMAL_PI";
+  provider: "docuseal" | "documenso" | "mock";
+  external_submission_id: string;
+  signing_url: string;
+  signed_pdf_url: string | null;
+  audit_log_url: string | null;
+  buyer_company: string;
+  buyer_name: string;
+  buyer_email: string;
+  currency: string;
+  incoterm: "EXW" | "FOB" | "CIF" | "DDP";
+  payment_terms: string;
+  line_items: ESignLineItem[];
+  subtotal_amount: number;
+  shipping_fee: number;
+  discount_amount: number;
+  total_amount: number;
+  valid_until: string;
+  notes: string | null;
+  rendered_html?: string | null;
+  pricing_warnings?: string[];
+  status: "SENT" | "VIEWED" | "COMPLETED" | "DECLINED" | "VOIDED" | "EXPIRED";
+  sent_at: string;
+  viewed_at: string | null;
+  completed_at: string | null;
+  declined_at: string | null;
+  decline_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  mock_esign: boolean;
+}
+
+export interface EnrichmentProvider {
+  id: string;
+  provider_key: string;
+  display_name: string;
+  is_enabled: boolean;
+  priority: number;
+  cost_per_lookup_usd: number;
+  billing_mode: "FREE" | "PER_REQUEST" | "PER_VERIFIED_HIT";
+  api_key_env_var: string | null;
+  has_api_key: boolean;
+  mock_mode: boolean;
+  base_url: string | null;
+  timeout_sec: number;
+  updated_at: string;
+}
+
+export interface WaterfallStepTrace {
+  provider_key: string;
+  display_name: string;
+  billing_mode: string;
+  cache_hit: boolean;
+  outcome:
+    | "HIT_VERIFIED"
+    | "HIT_REJECTED_BY_VERIFIER"
+    | "MISS"
+    | "NO_API_KEY"
+    | "BUDGET_BLOCKED"
+    | "ERROR";
+  billed_cost_usd: number;
+  returned_email: string | null;
+  returned_contact_name: string | null;
+  returned_title: string | null;
+  detail: string | null;
+  raw_summary: Record<string, unknown>;
+}
+
+export interface WaterfallRunResult {
+  lead_id: string;
+  normalized_domain: string | null;
+  triggered: boolean;
+  skip_reason: string | null;
+  matched: boolean;
+  winning_provider: string | null;
+  matched_contact: LeadContact | null;
+  total_billed_cost_usd: number;
+  steps: WaterfallStepTrace[];
+}
+
+export interface EnrichmentLookupLogItem {
+  id: string;
+  normalized_domain: string;
+  provider_key: string;
+  role_group: string;
+  cache_key: string;
+  cache_hit: boolean;
+  outcome:
+    | "HIT_VERIFIED"
+    | "HIT_REJECTED_BY_VERIFIER"
+    | "MISS"
+    | "NO_API_KEY"
+    | "BUDGET_BLOCKED"
+    | "ERROR";
+  billed_cost_usd: number;
+  returned_email: string | null;
+  returned_contact_name: string | null;
+  returned_title: string | null;
+  raw_summary_json: Record<string, unknown> | null;
+  expires_at: string | null;
+  created_at: string | null;
+}
+
+export interface ProviderCostRow {
+  provider_key: string;
+  display_name: string;
+  billing_mode: string;
+  cost_per_lookup_usd: number;
+  total_lookups: number;
+  paid_lookups: number;
+  cache_hits_saved: number;
+  verified_hits: number;
+  rejected_by_verifier: number;
+  budget_blocked: number;
+  verified_hit_rate: number;
+  total_spend_usd: number;
+  cache_savings_usd: number;
+  cost_per_verified_contact_usd: number | null;
+}
+
+export interface EnrichmentCostStats {
+  window_days: number;
+  today_spend_usd: number;
+  month_spend_usd: number;
+  period_spend_usd: number;
+  daily_budget_usd: number;
+  monthly_budget_usd: number;
+  daily_remaining_usd: number;
+  monthly_remaining_usd: number;
+  total_verified_hits: number;
+  total_cache_hits_saved: number;
+  total_cache_savings_usd: number;
+  overall_cost_per_verified_contact_usd: number | null;
+  providers: ProviderCostRow[];
+}
 
 export interface KnowledgeDocumentItem {
   id: string;

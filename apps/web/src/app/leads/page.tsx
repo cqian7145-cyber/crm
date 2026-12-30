@@ -5,8 +5,12 @@ import {
   AlertTriangle,
   CalendarCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   ExternalLink,
+  FileSignature,
+  Layers,
   MessageCircle,
   Phone,
   Radar,
@@ -15,10 +19,45 @@ import {
   ShieldCheck,
   Sparkles,
   Upload,
+  UserCheck,
   X,
 } from "lucide-react";
-import { api, type Lead } from "@/lib/api";
+import {
+  api,
+  type EnrichmentLookupLogItem,
+  type Lead,
+  type LeadContact,
+  type WaterfallRunResult,
+} from "@/lib/api";
+import { IssueEsignModal } from "@/components/IssueEsignModal";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
+
+const ROLE_PREFIXES = new Set([
+  "info",
+  "sales",
+  "contact",
+  "support",
+  "admin",
+  "hello",
+  "office",
+  "help",
+  "billing",
+  "orders",
+  "service",
+  "team",
+]);
+
+function isRoleMailbox(email: string | null): boolean {
+  if (!email || !email.includes("@")) return false;
+  const local = email.split("@")[0].toLowerCase().replace(/[._-]+/g, "");
+  return ROLE_PREFIXES.has(local);
+}
+
+function getPrimaryContact(lead: Lead): LeadContact | null {
+  const list = lead.contacts || [];
+  if (list.length === 0) return null;
+  return list.find((c) => c.is_primary) || list[0];
+}
 
 const LEAD_STATUS_OPTIONS = [
   "",
@@ -30,6 +69,8 @@ const LEAD_STATUS_OPTIONS = [
   "REPLIED",
   "SURVEYED",
   "MEETING_BOOKED",
+  "SAMPLE_CONFIRMED",
+  "DEAL_WON",
   "DISQUALIFIED",
 ];
 
@@ -47,6 +88,8 @@ function leadStatusBadge(status: Lead["status"]) {
     case "VERIFIED":
     case "SURVEYED":
     case "MEETING_BOOKED":
+    case "SAMPLE_CONFIRMED":
+    case "DEAL_WON":
       return <Badge variant="success">{status}</Badge>;
     case "CONTACTED":
     case "REPLIED":
@@ -116,7 +159,24 @@ export default function LeadsPipelinePage() {
   const [copiedBooking, setCopiedBooking] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [drawerContacts, setDrawerContacts] = useState<LeadContact[]>([]);
+  const [drawerLogs, setDrawerLogs] = useState<EnrichmentLookupLogItem[]>([]);
+  const [waterfallRunning, setWaterfallRunning] = useState(false);
+  const [lastWaterfallRun, setLastWaterfallRun] = useState<WaterfallRunResult | null>(null);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [esignModalOpen, setEsignModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadLeadTrace = useCallback(async (leadId: string) => {
+    try {
+      const data = await api.getLeadContacts(leadId);
+      setDrawerContacts(data.contacts);
+      setDrawerLogs(data.lookup_logs);
+    } catch {
+      setDrawerContacts([]);
+      setDrawerLogs([]);
+    }
+  }, []);
 
   const loadLeads = useCallback(async () => {
     setLoading(true);
@@ -182,6 +242,34 @@ export default function LeadsPipelinePage() {
   const openDrawer = (lead: Lead) => {
     setActiveLead(lead);
     setIcebreakerDraft(lead.ai_enrichment?.icebreaker || "");
+    setLastWaterfallRun(null);
+    setTraceOpen(false);
+    setDrawerContacts(lead.contacts || []);
+    void loadLeadTrace(lead.id);
+  };
+
+  const handleRunWaterfall = async () => {
+    if (!activeLead) return;
+    setWaterfallRunning(true);
+    try {
+      const res = await api.enrichLeadDecisionMaker(activeLead.id, true);
+      setLastWaterfallRun(res);
+      setTraceOpen(true);
+      if (res.matched && res.matched_contact) {
+        setNotice(
+          `瀑布流命中决策人：${res.matched_contact.full_name}（${res.matched_contact.job_title || res.matched_contact.role_category}）<${res.matched_contact.email}> · 胜出源 ${res.winning_provider} · 本次花费 $${res.total_billed_cost_usd.toFixed(4)}`
+        );
+      } else if (!res.triggered) {
+        setNotice(`瀑布流已跳过：${res.skip_reason || "未满足触发条件"}（花费 $0.00）`);
+      } else {
+        setNotice(`瀑布流执行完毕未找到有效个人邮箱（花费 $${res.total_billed_cost_usd.toFixed(4)}），保留原有邮箱。`);
+      }
+      await Promise.all([loadLeads(), loadLeadTrace(activeLead.id)]);
+    } catch (err) {
+      setNotice(`瀑布流补全失败：${err instanceof Error ? err.message : "未知错误"}`);
+    } finally {
+      setWaterfallRunning(false);
+    }
   };
 
   const handleSaveIcebreaker = async () => {
@@ -423,23 +511,46 @@ export default function LeadsPipelinePage() {
                         </div>
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-mono text-[11px] text-zinc-800">
-                          {lead.primary_email || "—"}
-                        </div>
-                        <div className="mt-1 flex items-center gap-1 flex-wrap">
-                          {validCount > 0 && <Badge variant="success">VALID ×{validCount}</Badge>}
-                          {hasCatchAll && (
-                            <Badge variant="warning">
-                              <AlertTriangle className="h-2.5 w-2.5" />
-                              catch_all 警告
-                            </Badge>
-                          )}
-                          {lead.email_verifications.length === 0 && (
-                            <span className="text-[10px] text-zinc-400">
-                              {lead.status === "LOW_FIT" ? "低分跳过验证" : "未验证"}
-                            </span>
-                          )}
-                        </div>
+                        {(() => {
+                          const primaryContact = getPrimaryContact(lead);
+                          const roleOnly =
+                            !primaryContact &&
+                            Boolean(lead.primary_email) &&
+                            (isRoleMailbox(lead.primary_email) ||
+                              lead.email_verifications.some(
+                                (v) => v.email.toLowerCase() === lead.primary_email?.toLowerCase() && v.is_role_account
+                              ));
+                          return (
+                            <>
+                              <div className="font-mono text-[11px] text-zinc-800">
+                                {primaryContact ? primaryContact.email : lead.primary_email || "—"}
+                              </div>
+                              <div className="mt-1 flex items-center gap-1 flex-wrap">
+                                {primaryContact ? (
+                                  <Badge variant="info">
+                                    <UserCheck className="h-2.5 w-2.5" />
+                                    决策人：{primaryContact.full_name}
+                                    {primaryContact.job_title ? ` · ${primaryContact.job_title}` : ""}
+                                  </Badge>
+                                ) : roleOnly ? (
+                                  <Badge variant="warning">仅泛邮箱 info@</Badge>
+                                ) : null}
+                                {validCount > 0 && <Badge variant="success">VALID ×{validCount}</Badge>}
+                                {hasCatchAll && (
+                                  <Badge variant="warning">
+                                    <AlertTriangle className="h-2.5 w-2.5" />
+                                    catch_all 警告
+                                  </Badge>
+                                )}
+                                {lead.email_verifications.length === 0 && !primaryContact && (
+                                  <span className="text-[10px] text-zinc-400">
+                                    {lead.status === "LOW_FIT" ? "低分跳过验证" : "未验证"}
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-3 max-w-[220px]">
                         <p className="text-[11px] text-zinc-600 line-clamp-2">
@@ -488,9 +599,15 @@ export default function LeadsPipelinePage() {
                   )}
                 </div>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => setActiveLead(null)}>
-                <X className="h-4 w-4" />
-              </Button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button size="sm" onClick={() => setEsignModalOpen(true)}>
+                  <FileSignature className="h-3.5 w-3.5" />
+                  签发协议 / PI
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setActiveLead(null)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
@@ -579,6 +696,153 @@ export default function LeadsPipelinePage() {
                   )}
                 </section>
               )}
+
+              <section className="rounded-lg border border-amber-200 bg-amber-50/35 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-amber-700" />
+                    <h3 className="font-semibold text-zinc-900">决策人瀑布流补全（BYOK）</h3>
+                    {drawerContacts.length > 0 ? (
+                      <Badge variant="success">已命中决策人 ×{drawerContacts.length}</Badge>
+                    ) : (
+                      <Badge variant="neutral">尚未命中决策人</Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => void handleRunWaterfall()}
+                    disabled={waterfallRunning}
+                  >
+                    <UserCheck className="h-3.5 w-3.5" />
+                    {waterfallRunning ? "瀑布流执行中..." : "瀑布流补全决策人"}
+                  </Button>
+                </div>
+
+                {drawerContacts.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {drawerContacts.map((c) => (
+                      <div
+                        key={c.id}
+                        className="rounded-md border border-emerald-200 bg-white p-2.5 flex items-start justify-between gap-2"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-zinc-900">{c.full_name}</span>
+                            {c.job_title && <span className="text-zinc-600">· {c.job_title}</span>}
+                            {c.is_primary && <Badge variant="success">首选发信人</Badge>}
+                          </div>
+                          <div className="font-mono text-[11px] text-zinc-800 break-all">{c.email}</div>
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <Badge variant="info">{c.role_category}</Badge>
+                          <span className="text-[10px] text-zinc-500 font-mono">via {c.source_provider}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-zinc-600">
+                    按成本从低到高依次跌落（官网免费层 $0 → Hunter → Apollo → Prospeo），所有结果强制过 Go 验邮红线并受 90 天防重复购买缓存保护。
+                  </p>
+                )}
+
+                <div className="pt-1 border-t border-amber-200/70">
+                  <button
+                    type="button"
+                    onClick={() => setTraceOpen((prev) => !prev)}
+                    className="w-full flex items-center justify-between text-[11px] font-medium text-amber-900 hover:text-amber-950"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {traceOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                      Waterfall 执行轨迹（{lastWaterfallRun ? `本次 ${lastWaterfallRun.steps.length} 层` : `历史 ${drawerLogs.length} 条`}）
+                    </span>
+                    {lastWaterfallRun && (
+                      <span className="font-mono tabular-nums text-zinc-700">
+                        总计 ${lastWaterfallRun.total_billed_cost_usd.toFixed(4)}
+                      </span>
+                    )}
+                  </button>
+
+                  {traceOpen && (
+                    <div className="mt-2 space-y-1.5 max-h-56 overflow-y-auto">
+                      {lastWaterfallRun && lastWaterfallRun.steps.length > 0 ? (
+                        lastWaterfallRun.steps.map((st, idx) => (
+                          <div
+                            key={`${st.provider_key}-${idx}`}
+                            className="rounded border border-zinc-200 bg-white px-2.5 py-2 text-[11px] space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-semibold text-zinc-900">{st.provider_key}</span>
+                                <Badge
+                                  variant={
+                                    st.outcome === "HIT_VERIFIED"
+                                      ? "success"
+                                      : st.outcome === "HIT_REJECTED_BY_VERIFIER" || st.outcome === "BUDGET_BLOCKED"
+                                        ? "danger"
+                                        : "neutral"
+                                  }
+                                >
+                                  {st.outcome}
+                                </Badge>
+                                {st.cache_hit && <Badge variant="info">缓存命中 $0.00</Badge>}
+                              </div>
+                              <span className="font-mono tabular-nums text-zinc-700">
+                                ${st.billed_cost_usd.toFixed(4)}
+                              </span>
+                            </div>
+                            {st.returned_email && (
+                              <div className="text-[10px] font-mono text-zinc-700">
+                                {st.returned_contact_name ? `${st.returned_contact_name} ` : ""}
+                                {st.returned_title ? `(${st.returned_title}) ` : ""}
+                                &lt;{st.returned_email}&gt;
+                              </div>
+                            )}
+                            {st.detail && <div className="text-[10px] text-zinc-500">{st.detail}</div>}
+                          </div>
+                        ))
+                      ) : drawerLogs.length > 0 ? (
+                        drawerLogs.map((lg) => (
+                          <div
+                            key={lg.id}
+                            className="rounded border border-zinc-200 bg-white px-2.5 py-2 text-[11px] space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-semibold text-zinc-900">{lg.provider_key}</span>
+                                <Badge
+                                  variant={
+                                    lg.outcome === "HIT_VERIFIED"
+                                      ? "success"
+                                      : lg.outcome === "HIT_REJECTED_BY_VERIFIER" || lg.outcome === "BUDGET_BLOCKED"
+                                        ? "danger"
+                                        : "neutral"
+                                  }
+                                >
+                                  {lg.outcome}
+                                </Badge>
+                                {lg.cache_hit && <Badge variant="info">缓存命中 $0.00</Badge>}
+                              </div>
+                              <span className="font-mono tabular-nums text-zinc-700">
+                                ${lg.billed_cost_usd.toFixed(4)}
+                              </span>
+                            </div>
+                            {lg.returned_email && (
+                              <div className="text-[10px] font-mono text-zinc-700">
+                                {lg.returned_contact_name ? `${lg.returned_contact_name} ` : ""}
+                                {lg.returned_title ? `(${lg.returned_title}) ` : ""}
+                                &lt;{lg.returned_email}&gt;
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-[11px] text-zinc-400 py-2">暂无瀑布流执行记录</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
 
               <section className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -760,6 +1024,20 @@ export default function LeadsPipelinePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeLead && (
+        <IssueEsignModal
+          open={esignModalOpen}
+          onClose={() => setEsignModalOpen(false)}
+          leadId={activeLead.id}
+          buyerCompany={activeLead.company_name}
+          buyerName={drawerContacts[0]?.full_name || getPrimaryContact(activeLead)?.full_name || undefined}
+          buyerEmail={drawerContacts[0]?.email || activeLead.primary_email || undefined}
+          onIssued={(doc) => {
+            setNotice(`已签发 ${doc.document_number}（${doc.currency} ${doc.total_amount.toFixed(2)}），可前往「协议与签单」查看或复制链接发给客户。`);
+          }}
+        />
       )}
     </div>
   );

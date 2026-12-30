@@ -69,6 +69,20 @@ class Settings(BaseSettings):
     docling_enable_ocr: bool = False
     knowledge_upload_dir: str = "./data/knowledge"
 
+    # V3.1 BYOK Cost-Ordered Waterfall Decision-Maker Enrichment
+    mock_enrich_providers: bool = True
+    hunter_api_key: str = ""
+    apollo_api_key: str = ""
+    prospeo_api_key: str = ""
+    custom_byok_api_key: str = ""
+
+    # V3.2 DocuSeal E-Sign & Deal Closing Loop
+    mock_esign: bool = True
+    docuseal_api_url: str = "http://localhost:3001"
+    docuseal_api_key: str = ""
+    docuseal_webhook_secret: str = "change_me_docuseal_secret"
+    esign_public_base_url: str = "http://localhost:3000"
+
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property

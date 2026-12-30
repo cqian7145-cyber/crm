@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -38,6 +40,30 @@ def update_icp_config(payload: ICPConfigUpdateIn, db: Session = Depends(get_db))
         cfg.calcom_booking_url = payload.calcom_booking_url.strip() or None
     if payload.calcom_min_moq is not None:
         cfg.calcom_min_moq = payload.calcom_min_moq
+    if payload.waterfall_enabled is not None:
+        cfg.waterfall_enabled = payload.waterfall_enabled
+    if payload.waterfall_min_icp_score is not None:
+        cfg.waterfall_min_icp_score = payload.waterfall_min_icp_score
+    if payload.target_buyer_titles is not None:
+        cfg.target_buyer_titles = [t.strip() for t in payload.target_buyer_titles if t and t.strip()]
+    if payload.waterfall_daily_budget_usd is not None:
+        cfg.waterfall_daily_budget_usd = Decimal(f"{payload.waterfall_daily_budget_usd:.2f}")
+    if payload.waterfall_monthly_budget_usd is not None:
+        cfg.waterfall_monthly_budget_usd = Decimal(f"{payload.waterfall_monthly_budget_usd:.2f}")
+    if payload.waterfall_cache_ttl_days is not None:
+        cfg.waterfall_cache_ttl_days = payload.waterfall_cache_ttl_days
+    if payload.seller_company_name is not None:
+        cfg.seller_company_name = payload.seller_company_name.strip() or None
+    if payload.seller_address is not None:
+        cfg.seller_address = payload.seller_address.strip() or None
+    if payload.seller_bank_details is not None:
+        cfg.seller_bank_details = payload.seller_bank_details.strip() or None
+    if payload.default_payment_terms_sample is not None:
+        cfg.default_payment_terms_sample = payload.default_payment_terms_sample.strip()
+    if payload.default_payment_terms_bulk is not None:
+        cfg.default_payment_terms_bulk = payload.default_payment_terms_bulk.strip()
+    if payload.deal_won_webhook_url is not None:
+        cfg.deal_won_webhook_url = payload.deal_won_webhook_url.strip() or None
     db.commit()
     db.refresh(cfg)
     return cfg

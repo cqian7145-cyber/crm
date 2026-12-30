@@ -54,6 +54,7 @@ def list_leads(
             selectinload(Lead.ai_enrichment),
             selectinload(Lead.email_verifications),
             selectinload(Lead.intent_signals),
+            selectinload(Lead.contacts),
         )
         .order_by(Lead.created_at.desc())
     )
@@ -96,6 +97,7 @@ def get_lead(lead_id: uuid.UUID, db: Session = Depends(get_db)):
             selectinload(Lead.ai_enrichment),
             selectinload(Lead.email_verifications),
             selectinload(Lead.intent_signals),
+            selectinload(Lead.contacts),
         )
         .where(Lead.id == lead_id)
     ).scalar_one_or_none()
@@ -131,6 +133,7 @@ def update_lead(lead_id: uuid.UUID, payload: LeadUpdateIn, db: Session = Depends
             selectinload(Lead.ai_enrichment),
             selectinload(Lead.email_verifications),
             selectinload(Lead.intent_signals),
+            selectinload(Lead.contacts),
         )
         .where(Lead.id == lead_id)
     ).scalar_one_or_none()

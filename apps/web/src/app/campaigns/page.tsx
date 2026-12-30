@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Ban,
+  Coins,
+  Layers,
   MessageCircle,
   Pause,
   Play,
@@ -16,6 +18,8 @@ import {
 import {
   api,
   type EmailSequence,
+  type EnrichmentCostStats,
+  type EnrichmentProvider,
   type ICPConfig,
   type SendingAccount,
   type SequenceStep,
@@ -25,7 +29,7 @@ import {
 } from "@/lib/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
-type TabKey = "accounts" | "sequences" | "whatsapp" | "suppression" | "icp";
+type TabKey = "accounts" | "sequences" | "whatsapp" | "suppression" | "icp" | "waterfall";
 
 const DEFAULT_STEPS: SequenceStep[] = [
   {
@@ -33,14 +37,14 @@ const DEFAULT_STEPS: SequenceStep[] = [
     delay_days: 0,
     subject_template: "Quick wholesale question for {{company_name}}",
     body_template:
-      "Hi team at {{company_name}},\n\n{{icebreaker}}\n\nWe help regional partners cut lead times on {{main_products}}. If you're open to comparing direct factory options, this 60-second form tells us your MOQ/spec preferences:\n{{survey_link}}\n\nBest,\nAlex",
+      "Hi {{contact_first_name}},\n\n{{icebreaker}}\n\nWe help regional partners cut lead times on {{main_products}}. If you're open to comparing direct factory options, this 60-second form tells us your MOQ/spec preferences:\n{{survey_link}}\n\nBest,\nAlex",
   },
   {
     step_number: 2,
     delay_days: 3,
     subject_template: "Re: Quick wholesale question for {{company_name}}",
     body_template:
-      "Hi again,\n\nWanted to bubble this up in case you're reviewing Q1/Q2 suppliers. You can drop your target volume here in under a minute:\n{{survey_link}}\n\nBest,\nAlex",
+      "Hi {{contact_first_name}},\n\nWanted to bubble this up in case you're reviewing Q1/Q2 suppliers. You can drop your target volume here in under a minute:\n{{survey_link}}\n\nBest,\nAlex",
   },
 ];
 
@@ -52,6 +56,11 @@ export default function CampaignsPage() {
   const [icpConfig, setIcpConfig] = useState<ICPConfig | null>(null);
   const [waInstances, setWaInstances] = useState<WAInstance[]>([]);
   const [waSettings, setWaSettings] = useState<WASettings | null>(null);
+  const [wfProviders, setWfProviders] = useState<EnrichmentProvider[]>([]);
+  const [wfCosts, setWfCosts] = useState<EnrichmentCostStats | null>(null);
+  const [costEdits, setCostEdits] = useState<Record<string, string>>({});
+  const [buyerTitleInput, setBuyerTitleInput] = useState("");
+  const [savingWaterfall, setSavingWaterfall] = useState(false);
   const [savingIcp, setSavingIcp] = useState(false);
   const [savingWa, setSavingWa] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -95,13 +104,15 @@ export default function CampaignsPage() {
 
   const loadAll = async () => {
     try {
-      const [a, s, b, cfg, wInst, wSet] = await Promise.all([
+      const [a, s, b, cfg, wInst, wSet, provs, costs] = await Promise.all([
         api.getSendingAccounts(),
         api.getSequences(),
         api.getSuppressionList(),
         api.getIcpConfig(),
         api.getWaInstances(),
         api.getWaSettings(),
+        api.getEnrichmentProviders(),
+        api.getEnrichmentCosts(30),
       ]);
       setAccounts(a);
       setSequences(s);
@@ -109,12 +120,26 @@ export default function CampaignsPage() {
       setIcpConfig(cfg);
       setWaInstances(wInst);
       setWaSettings(wSet);
+      setWfProviders(provs);
+      setWfCosts(costs);
+      const nextEdits: Record<string, string> = {};
+      for (const p of provs) {
+        nextEdits[p.provider_key] = p.cost_per_lookup_usd.toFixed(4);
+      }
+      setCostEdits(nextEdits);
     } catch (err) {
       setNotice(`加载失败：${err instanceof Error ? err.message : "未知错误"}`);
     }
   };
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab") as TabKey | null;
+      if (t && ["accounts", "sequences", "whatsapp", "suppression", "icp", "waterfall"].includes(t)) {
+        setTab(t);
+      }
+    }
     void loadAll();
   }, []);
 
@@ -247,6 +272,12 @@ export default function CampaignsPage() {
         intent_keywords: icpConfig.intent_keywords,
         calcom_booking_url: icpConfig.calcom_booking_url || "",
         calcom_min_moq: icpConfig.calcom_min_moq ?? 0,
+        seller_company_name: icpConfig.seller_company_name || "",
+        seller_address: icpConfig.seller_address || "",
+        seller_bank_details: icpConfig.seller_bank_details || "",
+        default_payment_terms_sample: icpConfig.default_payment_terms_sample,
+        default_payment_terms_bulk: icpConfig.default_payment_terms_bulk,
+        deal_won_webhook_url: icpConfig.deal_won_webhook_url || "",
       });
       setIcpConfig(updated);
       setNotice(`已保存 ICP 规则、意图关键词与 Cal.com 预约配置（门槛分：${updated.min_score}，预约起订量：${updated.calcom_min_moq ?? 0}）。`);
@@ -257,9 +288,62 @@ export default function CampaignsPage() {
     }
   };
 
+  const handleSaveWaterfallConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!icpConfig) return;
+    setSavingWaterfall(true);
+    try {
+      const updated = await api.updateIcpConfig({
+        waterfall_enabled: icpConfig.waterfall_enabled,
+        waterfall_min_icp_score: icpConfig.waterfall_min_icp_score,
+        target_buyer_titles: icpConfig.target_buyer_titles,
+        waterfall_daily_budget_usd: icpConfig.waterfall_daily_budget_usd,
+        waterfall_monthly_budget_usd: icpConfig.waterfall_monthly_budget_usd,
+        waterfall_cache_ttl_days: icpConfig.waterfall_cache_ttl_days,
+      });
+      setIcpConfig(updated);
+      const costs = await api.getEnrichmentCosts(30);
+      setWfCosts(costs);
+      setNotice(
+        `已保存瀑布流门控与预算配置（触发门槛 ≥${updated.waterfall_min_icp_score} 分，日预算 $${updated.waterfall_daily_budget_usd.toFixed(2)}，月预算 $${updated.waterfall_monthly_budget_usd.toFixed(2)}）。`
+      );
+    } catch (err) {
+      setNotice(`保存瀑布流配置失败：${err instanceof Error ? err.message : "未知错误"}`);
+    } finally {
+      setSavingWaterfall(false);
+    }
+  };
+
+  const handleToggleProvider = async (prov: EnrichmentProvider) => {
+    try {
+      await api.updateEnrichmentProvider(prov.provider_key, { is_enabled: !prov.is_enabled });
+      setNotice(`已${!prov.is_enabled ? "启用" : "停用"}数据源 ${prov.display_name}。`);
+      await loadAll();
+    } catch (err) {
+      setNotice(`更新数据源失败：${err instanceof Error ? err.message : "未知错误"}`);
+    }
+  };
+
+  const handleSaveProviderCost = async (prov: EnrichmentProvider) => {
+    const parsed = Number(costEdits[prov.provider_key]);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      setNotice("请输入有效的非负单价（USD）。");
+      return;
+    }
+    try {
+      await api.updateEnrichmentProvider(prov.provider_key, { cost_per_lookup_usd: parsed });
+      setNotice(`已更新 ${prov.display_name} 单价为 $${parsed.toFixed(4)}，瀑布流已按最新成本重新排序。`);
+      await loadAll();
+    } catch (err) {
+      setNotice(`更新单价失败：${err instanceof Error ? err.message : "未知错误"}`);
+    }
+  };
+
   const previewStep = steps[activeStepIdx] || steps[0];
   const renderedPreview = previewStep.body_template
     .replaceAll("{{company_name}}", "SunPeak Solar Distributors LLC")
+    .replaceAll("{{contact_first_name}}", "Michael")
+    .replaceAll("{{contact_title}}", "Purchasing Manager")
     .replaceAll(
       "{{icebreaker}}",
       "Came across SunPeak Solar while researching Austin commercial distributors — your hybrid inverter lineup stood out."
@@ -273,7 +357,7 @@ export default function CampaignsPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight">发件箱、WhatsApp 通道与策略</h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Email 副域名轮询池、EvolutionAPI WhatsApp 补位/跟进编排、全局黑名单与 ICP 知识库
+            Email 副域名轮询池、WhatsApp 编排、全局黑名单、ICP 知识库与 BYOK 瀑布流成本账本
           </p>
         </div>
         <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-1 flex-wrap">
@@ -284,6 +368,7 @@ export default function CampaignsPage() {
               ["whatsapp", `WhatsApp 通道 (${waInstances.length})`],
               ["suppression", `全局黑名单 (${suppressions.length})`],
               ["icp", "ICP 与知识库"],
+              ["waterfall", "瀑布流与成本"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -1249,8 +1334,481 @@ export default function CampaignsPage() {
                 </div>
               </div>
             </div>
+
+            <div className="pt-4 border-t border-zinc-200 space-y-4">
+              <div>
+                <h3 className="text-xs font-semibold text-zinc-900">
+                  V3.2 卖方开票与收款条款（PI / DocuSeal 配置）
+                </h3>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  用于自动渲染样品协议与形式发票（PI）的卖方抬头、收款账号与默认付款条款，以及成单后外推飞书/ERP Webhook
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="font-medium text-zinc-800">卖方公司抬头（seller_company_name）</label>
+                  <Input
+                    placeholder="Shenzhen SunPeak New Energy Export Co., Ltd."
+                    value={icpConfig.seller_company_name || ""}
+                    onChange={(e) =>
+                      setIcpConfig({ ...icpConfig, seller_company_name: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-medium text-zinc-800">成单外推 Webhook（deal_won_webhook_url）</label>
+                  <Input
+                    type="url"
+                    placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+                    value={icpConfig.deal_won_webhook_url || ""}
+                    onChange={(e) =>
+                      setIcpConfig({ ...icpConfig, deal_won_webhook_url: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-medium text-zinc-800">卖方公司地址（seller_address）</label>
+                <Input
+                  placeholder="Bldg 6, High-Tech Industrial Park, Nanshan District, Shenzhen, China"
+                  value={icpConfig.seller_address || ""}
+                  onChange={(e) =>
+                    setIcpConfig({ ...icpConfig, seller_address: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-medium text-zinc-800">
+                  汇款银行 / 样品收款说明（seller_bank_details）
+                </label>
+                <Textarea
+                  rows={3}
+                  placeholder="Beneficiary / Bank / SWIFT / Account No. / PayPal or Stripe link..."
+                  value={icpConfig.seller_bank_details || ""}
+                  onChange={(e) =>
+                    setIcpConfig({ ...icpConfig, seller_bank_details: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="font-medium text-zinc-800">默认样品付款条款</label>
+                  <Input
+                    value={icpConfig.default_payment_terms_sample}
+                    onChange={(e) =>
+                      setIcpConfig({ ...icpConfig, default_payment_terms_sample: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-medium text-zinc-800">默认大货 PI 付款条款</label>
+                  <Input
+                    value={icpConfig.default_payment_terms_bulk}
+                    onChange={(e) =>
+                      setIcpConfig({ ...icpConfig, default_payment_terms_bulk: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+            </div>
           </form>
         </Card>
+      )}
+
+      {tab === "waterfall" && icpConfig && (
+        <div className="space-y-4">
+          {/* 1. Budget & Trigger Gate Card */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Coins className="h-4 w-4 text-amber-700" />
+                  <h2 className="text-sm font-semibold">预算监控与缓存省费</h2>
+                </div>
+                <Badge variant="info">90 天防重复购买</Badge>
+              </div>
+
+              {wfCosts && (
+                <div className="space-y-3 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-zinc-600">今日花费 / 日预算上限</span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        ${wfCosts.today_spend_usd.toFixed(4)} / ${wfCosts.daily_budget_usd.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-zinc-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-amber-600"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round((wfCosts.today_spend_usd / Math.max(0.01, wfCosts.daily_budget_usd)) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-zinc-600">本月花费 / 月预算上限</span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        ${wfCosts.month_spend_usd.toFixed(4)} / ${wfCosts.monthly_budget_usd.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-zinc-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-zinc-900"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round((wfCosts.month_spend_usd / Math.max(0.01, wfCosts.monthly_budget_usd)) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="rounded border border-emerald-200 bg-emerald-50/50 p-2.5">
+                      <div className="text-[10px] text-emerald-800">缓存拦截省费</div>
+                      <div className="text-base font-semibold tabular-nums text-emerald-950 mt-0.5">
+                        ${wfCosts.total_cache_savings_usd.toFixed(4)}
+                      </div>
+                      <div className="text-[10px] text-emerald-700">
+                        复用 {wfCosts.total_cache_hits_saved} 次（$0）
+                      </div>
+                    </div>
+                    <div className="rounded border border-zinc-200 bg-zinc-50 p-2.5">
+                      <div className="text-[10px] text-zinc-500">平均有效决策人 CPA</div>
+                      <div className="text-base font-semibold tabular-nums text-zinc-950 mt-0.5">
+                        {wfCosts.overall_cost_per_verified_contact_usd !== null
+                          ? `$${wfCosts.overall_cost_per_verified_contact_usd.toFixed(4)}`
+                          : "—"}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        有效命中 {wfCosts.total_verified_hits} 人
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </Card>
+
+            <Card className="p-4 lg:col-span-2">
+              <form onSubmit={handleSaveWaterfallConfig} className="space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-zinc-800" />
+                    <div>
+                      <h2 className="text-sm font-semibold">自动触发门控与目标采购抬头</h2>
+                      <p className="text-[11px] text-zinc-500">
+                        仅对高分 ICP 且无有效个人邮箱（仅泛邮箱 info@ 或缺邮箱）的线索自动触发付费瀑布流
+                      </p>
+                    </div>
+                  </div>
+                  <Button type="submit" size="sm" disabled={savingWaterfall}>
+                    <Save className="h-3.5 w-3.5" />
+                    {savingWaterfall ? "保存中..." : "保存门控与预算"}
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-700">自动瀑布流开关</label>
+                    <label className="flex items-center gap-2 h-8 px-2.5 rounded-md border border-zinc-200 bg-zinc-50 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={icpConfig.waterfall_enabled}
+                        onChange={(e) =>
+                          setIcpConfig({ ...icpConfig, waterfall_enabled: e.target.checked })
+                        }
+                      />
+                      <span>{icpConfig.waterfall_enabled ? "已开启" : "已关闭"}</span>
+                    </label>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-700">
+                      触发 ICP 门槛（默认 80）
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={icpConfig.waterfall_min_icp_score}
+                      onChange={(e) =>
+                        setIcpConfig({
+                          ...icpConfig,
+                          waterfall_min_icp_score: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-700">日预算上限 ($)</label>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      value={icpConfig.waterfall_daily_budget_usd}
+                      onChange={(e) =>
+                        setIcpConfig({
+                          ...icpConfig,
+                          waterfall_daily_budget_usd: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-700">月预算上限 ($)</label>
+                    <Input
+                      type="number"
+                      step="1"
+                      min={0}
+                      value={icpConfig.waterfall_monthly_budget_usd}
+                      onChange={(e) =>
+                        setIcpConfig({
+                          ...icpConfig,
+                          waterfall_monthly_budget_usd: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-medium text-zinc-700">
+                    目标采购 / 决策人抬头（target_buyer_titles）
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(icpConfig.target_buyer_titles || []).map((title) => (
+                      <span
+                        key={title}
+                        className="inline-flex items-center gap-1 rounded-full bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] text-zinc-800"
+                      >
+                        {title}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIcpConfig({
+                              ...icpConfig,
+                              target_buyer_titles: (icpConfig.target_buyer_titles || []).filter(
+                                (t) => t !== title
+                              ),
+                            })
+                          }
+                          className="text-zinc-400 hover:text-red-600 font-bold ml-0.5"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input
+                      value={buyerTitleInput}
+                      onChange={(e) => setBuyerTitleInput(e.target.value)}
+                      placeholder="添加目标职位（如 VP of Sourcing），点击添加"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const trimmed = buyerTitleInput.trim();
+                          if (trimmed && !(icpConfig.target_buyer_titles || []).includes(trimmed)) {
+                            setIcpConfig({
+                              ...icpConfig,
+                              target_buyer_titles: [...(icpConfig.target_buyer_titles || []), trimmed],
+                            });
+                          }
+                          setBuyerTitleInput("");
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const trimmed = buyerTitleInput.trim();
+                        if (trimmed && !(icpConfig.target_buyer_titles || []).includes(trimmed)) {
+                          setIcpConfig({
+                            ...icpConfig,
+                            target_buyer_titles: [...(icpConfig.target_buyer_titles || []), trimmed],
+                          });
+                        }
+                        setBuyerTitleInput("");
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      添加职位
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            </Card>
+          </div>
+
+          {/* 2. Cost-Ordered BYOK Providers List */}
+          <Card className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h2 className="text-sm font-semibold">BYOK 成本排序数据源（按单价从低到高自动跌落）</h2>
+                <p className="text-[11px] text-zinc-500">
+                  密钥仅通过服务器环境变量注入（api_key_env_var），绝不落库明文 Key；任一层验邮命中即立即短路终止
+                </p>
+              </div>
+              {wfProviders[0]?.mock_mode && (
+                <Badge variant="warning">MOCK_ENRICH_PROVIDERS=true（离线模拟模式）</Badge>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500">
+                    <th className="py-2 px-3">层级 / 优先级</th>
+                    <th className="py-2 px-3">数据源</th>
+                    <th className="py-2 px-3">计费模式</th>
+                    <th className="py-2 px-3">密钥状态（BYOK Env）</th>
+                    <th className="py-2 px-3">单次成本 (USD)</th>
+                    <th className="py-2 px-3 text-right">启停</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {wfProviders.map((prov, idx) => (
+                    <tr key={prov.provider_key} className="hover:bg-zinc-50/70">
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-zinc-600">
+                        Tier {idx} (p={prov.priority})
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-zinc-900">{prov.display_name}</div>
+                        <div className="font-mono text-[10px] text-zinc-400">{prov.provider_key}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <Badge variant={prov.billing_mode === "FREE" ? "success" : "neutral"}>
+                          {prov.billing_mode}
+                        </Badge>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {prov.billing_mode === "FREE" ? (
+                            <Badge variant="success">免费无需 Key</Badge>
+                          ) : prov.has_api_key ? (
+                            <Badge variant="success">已配置 Key</Badge>
+                          ) : prov.mock_mode ? (
+                            <Badge variant="info">Mock 模拟</Badge>
+                          ) : (
+                            <Badge variant="warning">未配置</Badge>
+                          )}
+                          {prov.api_key_env_var && (
+                            <span className="font-mono text-[10px] text-zinc-400">
+                              ${prov.api_key_env_var}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            type="number"
+                            step="0.005"
+                            min={0}
+                            className="w-24 h-7 text-xs font-mono"
+                            value={costEdits[prov.provider_key] ?? prov.cost_per_lookup_usd.toFixed(4)}
+                            onChange={(e) =>
+                              setCostEdits((prev) => ({ ...prev, [prov.provider_key]: e.target.value }))
+                            }
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleSaveProviderCost(prov)}
+                          >
+                            保存
+                          </Button>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <Button
+                          size="sm"
+                          variant={prov.is_enabled ? "secondary" : "outline"}
+                          onClick={() => void handleToggleProvider(prov)}
+                        >
+                          {prov.is_enabled ? "已启用" : "已停用"}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          {/* 3. Per-Provider Cost Ledger Table */}
+          <Card className="p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold">按源成本统计报表（近 {wfCosts?.window_days ?? 30} 天）</h2>
+                <p className="text-[11px] text-zinc-500">
+                  透明核算各 BYOK 源的调用量、缓存省费次数、Go 验邮通过率与单条有效决策人成本（CPA）
+                </p>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+                <RotateCcw className="h-3 w-3" />
+                刷新账本
+              </Button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500">
+                    <th className="py-2 px-3">数据源</th>
+                    <th className="py-2 px-3 text-right">总调用</th>
+                    <th className="py-2 px-3 text-right">付费调用</th>
+                    <th className="py-2 px-3 text-right">缓存省费</th>
+                    <th className="py-2 px-3 text-right">有效命中 / 命中率</th>
+                    <th className="py-2 px-3 text-right">总花费 (USD)</th>
+                    <th className="py-2 px-3 text-right">单条有效 CPA</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 tabular-nums">
+                  {(wfCosts?.providers || []).map((row) => (
+                    <tr key={row.provider_key} className="hover:bg-zinc-50/70">
+                      <td className="py-2.5 px-3">
+                        <div className="font-medium text-zinc-900">{row.display_name}</div>
+                        <div className="font-mono text-[10px] text-zinc-400">
+                          {row.provider_key} · {row.billing_mode}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">{row.total_lookups}</td>
+                      <td className="py-2.5 px-3 text-right">{row.paid_lookups}</td>
+                      <td className="py-2.5 px-3 text-right text-emerald-700">
+                        {row.cache_hits_saved} 次 (${row.cache_savings_usd.toFixed(4)})
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <span className="font-semibold text-zinc-900">{row.verified_hits}</span>{" "}
+                        <span className="text-zinc-500">({row.verified_hit_rate.toFixed(1)}%)</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold">
+                        ${row.total_spend_usd.toFixed(4)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-amber-800">
+                        {row.cost_per_verified_contact_usd !== null
+                          ? `$${row.cost_per_verified_contact_usd.toFixed(4)}`
+                          : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   );

@@ -12,6 +12,8 @@ class LeadStatus(StrEnum):
     REPLIED = "REPLIED"
     SURVEYED = "SURVEYED"
     MEETING_BOOKED = "MEETING_BOOKED"
+    SAMPLE_CONFIRMED = "SAMPLE_CONFIRMED"
+    DEAL_WON = "DEAL_WON"
     DISQUALIFIED = "DISQUALIFIED"
 
 
@@ -165,3 +167,46 @@ class Incoterm(StrEnum):
 class ParserEngine(StrEnum):
     DOCLING = "docling"
     LIGHTWEIGHT = "lightweight"
+
+
+class ProviderBillingMode(StrEnum):
+    FREE = "FREE"
+    PER_REQUEST = "PER_REQUEST"
+    PER_VERIFIED_HIT = "PER_VERIFIED_HIT"
+
+
+class ContactRoleCategory(StrEnum):
+    PROCUREMENT = "PROCUREMENT"
+    OWNER_EXEC = "OWNER_EXEC"
+    OPERATIONS = "OPERATIONS"
+    SALES_MGMT = "SALES_MGMT"
+    GENERAL = "GENERAL"
+
+
+class LookupOutcome(StrEnum):
+    HIT_VERIFIED = "HIT_VERIFIED"
+    HIT_REJECTED_BY_VERIFIER = "HIT_REJECTED_BY_VERIFIER"
+    MISS = "MISS"
+    NO_API_KEY = "NO_API_KEY"
+    BUDGET_BLOCKED = "BUDGET_BLOCKED"
+    ERROR = "ERROR"
+
+
+class ESignDocType(StrEnum):
+    SAMPLE_AGREEMENT = "SAMPLE_AGREEMENT"
+    FORMAL_PI = "FORMAL_PI"
+
+
+class ESignProviderName(StrEnum):
+    DOCUSEAL = "docuseal"
+    DOCUMENSO = "documenso"
+    MOCK = "mock"
+
+
+class ESignDocumentStatus(StrEnum):
+    SENT = "SENT"
+    VIEWED = "VIEWED"
+    COMPLETED = "COMPLETED"
+    DECLINED = "DECLINED"
+    VOIDED = "VOIDED"
+    EXPIRED = "EXPIRED"

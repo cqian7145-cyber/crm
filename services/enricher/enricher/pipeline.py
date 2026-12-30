@@ -41,6 +41,7 @@ class EnrichLeadSummary:
     skipped_verification: bool
     icebreaker: str
     llm_model: str
+    waterfall: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -77,6 +78,7 @@ async def enrich_lead_async(
     extra_emails: list[str] | None = None,
     prefer_crawl4ai: bool = True,
     skip_verify_on_low_fit: bool | None = None,
+    auto_waterfall: bool = True,
 ) -> EnrichLeadSummary:
     settings = get_settings()
     icp_config = get_or_create_active_icp_config(db)
@@ -134,6 +136,7 @@ async def enrich_lead_async(
     # Step 2: Gate email verification if low-fit & SKIP_VERIFY_ON_LOW_FIT=true
     skipped_verification = False
     verifications: list[VerificationResult] = []
+    waterfall_summary: dict | None = None
     if not effective_passed and _should_skip_verify_on_low_fit(skip_verify_on_low_fit):
         skipped_verification = True
         lead.status = LeadStatus.LOW_FIT.value
@@ -192,6 +195,21 @@ async def enrich_lead_async(
             if lead.status in (LeadStatus.SCRAPED.value, LeadStatus.LOW_FIT.value):
                 lead.status = LeadStatus.ENRICHED.value
 
+        db.flush()
+
+        # Step 3 (V3.1): Automatic BYOK cost-ordered waterfall if lead hits high-ICP + role/no-email gate
+        if effective_passed and auto_waterfall:
+            from enricher.waterfall.orchestrator import run_waterfall_for_lead
+
+            wf_res = run_waterfall_for_lead(
+                db=db,
+                lead=lead,
+                verifier_client=verifier,
+                manual_trigger=False,
+                commit=False,
+            )
+            waterfall_summary = wf_res.to_dict()
+
     db.commit()
     db.refresh(lead)
 
@@ -212,6 +230,7 @@ async def enrich_lead_async(
         skipped_verification=skipped_verification,
         icebreaker=ai_row.icebreaker or "",
         llm_model=ice.llm_model,
+        waterfall=waterfall_summary,
     )
 
 
@@ -223,6 +242,7 @@ def enrich_lead(
     extra_emails: list[str] | None = None,
     prefer_crawl4ai: bool = True,
     skip_verify_on_low_fit: bool | None = None,
+    auto_waterfall: bool = True,
 ) -> EnrichLeadSummary:
     return asyncio.run(
         enrich_lead_async(
@@ -233,6 +253,7 @@ def enrich_lead(
             extra_emails=extra_emails,
             prefer_crawl4ai=prefer_crawl4ai,
             skip_verify_on_low_fit=skip_verify_on_low_fit,
+            auto_waterfall=auto_waterfall,
         )
     )
 

@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from email.message import EmailMessage
 
-from sqlalchemy import asc, select
+from sqlalchemy import asc, desc, func, select
 from sqlalchemy.orm import Session
 
 from b2b_core.config import get_settings
@@ -29,6 +29,7 @@ from b2b_core.models import (
     EmailSequence,
     EmailVerification,
     Lead,
+    LeadContact,
     SendingAccount,
 )
 from mailer.guards import (
@@ -42,6 +43,63 @@ from mailer.guards import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def select_best_recipient_for_lead(
+    db: Session,
+    lead: Lead,
+) -> tuple[EmailVerification | None, LeadContact | None]:
+    """V3.1 recipient selector: prioritize verified primary decision-maker contact over generic role mailboxes."""
+    valid_evs = (
+        db.execute(
+            select(EmailVerification).where(
+                EmailVerification.lead_id == lead.id,
+                EmailVerification.status == EmailVerificationStatus.VALID.value,
+                EmailVerification.is_catch_all.is_(False),
+                EmailVerification.is_disposable.is_(False),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not valid_evs:
+        return None, None
+
+    ev_by_id = {ev.id: ev for ev in valid_evs}
+    ev_by_email = {ev.email.lower(): ev for ev in valid_evs}
+
+    # 1. Primary decision-maker contact with VALID non-catch-all verification
+    contacts = (
+        db.execute(
+            select(LeadContact)
+            .where(LeadContact.lead_id == lead.id)
+            .order_by(desc(LeadContact.is_primary), desc(LeadContact.created_at))
+        )
+        .scalars()
+        .all()
+    )
+    for contact in contacts:
+        ev = (
+            ev_by_id.get(contact.email_verification_id)
+            if contact.email_verification_id
+            else ev_by_email.get(contact.email.lower())
+        )
+        if ev is not None and not ev.is_role_account:
+            return ev, contact
+
+    # 2. Any non-role VALID personal email (preferring lead.primary_email if non-role)
+    non_role_evs = [ev for ev in valid_evs if not ev.is_role_account]
+    if non_role_evs:
+        if lead.primary_email:
+            for ev in non_role_evs:
+                if ev.email.lower() == lead.primary_email.lower():
+                    return ev, None
+        return non_role_evs[0], None
+
+    # 3. Fallback to lead.primary_email if VALID, else first valid role email
+    if lead.primary_email and lead.primary_email.lower() in ev_by_email:
+        return ev_by_email[lead.primary_email.lower()], None
+    return valid_evs[0], None
 
 
 @dataclass
@@ -136,8 +194,15 @@ def send_single_email_log(
         db.commit()
         return DispatchOutcome(str(log.id), log.status, "lead_missing")
 
-    # Stop immediately if lead already replied, surveyed, or disqualified
-    if lead.status in (LeadStatus.REPLIED.value, LeadStatus.SURVEYED.value, LeadStatus.DISQUALIFIED.value):
+    # Stop immediately if lead already replied, surveyed, booked meeting, signed sample/PI, or disqualified
+    if lead.status in (
+        LeadStatus.REPLIED.value,
+        LeadStatus.SURVEYED.value,
+        LeadStatus.MEETING_BOOKED.value,
+        LeadStatus.SAMPLE_CONFIRMED.value,
+        LeadStatus.DEAL_WON.value,
+        LeadStatus.DISQUALIFIED.value,
+    ):
         log.status = EmailLogStatus.CANCELLED.value
         log.error_message = f"Auto-cancelled because lead status is {lead.status}"
         db.commit()
@@ -167,7 +232,23 @@ def send_single_email_log(
         return DispatchOutcome(str(log.id), log.status, f"sequence_not_active:{sequence.status}")
 
     # Guard 0 (Strict Red Line): Verified & non-catch-all
+    # V3.1 Upgrade: if a primary verified decision-maker contact exists and the queued log
+    # currently targets a role mailbox (e.g. info@), seamlessly switch to the decision-maker!
     verification = db.get(EmailVerification, log.email_verification_id)
+    if verification is None or verification.is_role_account:
+        best_ev, best_contact = select_best_recipient_for_lead(db, lead)
+        if best_ev is not None and best_contact is not None and best_ev.id != log.email_verification_id:
+            log.email_verification_id = best_ev.id
+            log.recipient_email = best_ev.email
+            verification = best_ev
+            first_name = (
+                (best_contact.first_name or "").strip()
+                or (best_contact.full_name.strip().split()[0] if best_contact.full_name else "there")
+            )
+            title = (best_contact.job_title or "").strip()
+            log.subject = log.subject.replace("{{contact_first_name}}", first_name).replace("{{contact_title}}", title)
+            log.body_text = log.body_text.replace("{{contact_first_name}}", first_name).replace("{{contact_title}}", title)
+
     if (
         verification is None
         or verification.status != EmailVerificationStatus.VALID.value

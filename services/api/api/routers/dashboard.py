@@ -152,6 +152,43 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         select(SendingAccount).where(SendingAccount.health_status == AccountHealthStatus.PAUSED_ERROR.value)
     ).scalars().all()
 
+    # V3.1 Waterfall Decision-Maker Enrichment Cost & Cache KPIs
+    from enricher.waterfall.orchestrator import get_enrichment_cost_stats
+    from b2b_core.enums import ESignDocumentStatus
+    from b2b_core.models import ESignDocument
+
+    wf_costs = get_enrichment_cost_stats(db, days=30)
+
+    # V3.2 E-Sign & Deal Closing KPIs
+    sample_confirmed_count = funnel_counts.get(LeadStatus.SAMPLE_CONFIRMED.value, 0)
+    deal_won_count = funnel_counts.get(LeadStatus.DEAL_WON.value, 0)
+    pending_signatures_count = int(
+        db.execute(
+            select(func.count(ESignDocument.id)).where(
+                ESignDocument.status.in_(
+                    [ESignDocumentStatus.SENT.value, ESignDocumentStatus.VIEWED.value]
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    declined_signatures_count = int(
+        db.execute(
+            select(func.count(ESignDocument.id)).where(
+                ESignDocument.status == ESignDocumentStatus.DECLINED.value
+            )
+        ).scalar_one()
+        or 0
+    )
+    signed_deal_value_usd = float(
+        db.execute(
+            select(func.coalesce(func.sum(ESignDocument.total_amount), 0)).where(
+                ESignDocument.status == ESignDocumentStatus.COMPLETED.value
+            )
+        ).scalar_one()
+        or 0
+    )
+
     settings = get_settings()
     mailer_dry_run = (os.getenv("MAILER_DRY_RUN") or str(settings.mailer_dry_run)).lower() in ("true", "1", "yes")
 
@@ -167,6 +204,19 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         "total_new_signals_count": total_new_signals_count,
         "meetings_booked_count": meetings_booked_count,
         "meetings_cancelled_attention_count": meetings_cancelled_attention_count,
+        "sample_confirmed_count": sample_confirmed_count,
+        "deal_won_count": deal_won_count,
+        "pending_signatures_count": pending_signatures_count,
+        "declined_signatures_count": declined_signatures_count,
+        "signed_deal_value_usd": round(signed_deal_value_usd, 2),
+        "waterfall_today_spend_usd": wf_costs["today_spend_usd"],
+        "waterfall_month_spend_usd": wf_costs["month_spend_usd"],
+        "waterfall_daily_budget_usd": wf_costs["daily_budget_usd"],
+        "waterfall_monthly_budget_usd": wf_costs["monthly_budget_usd"],
+        "waterfall_cache_hits_saved": wf_costs["total_cache_hits_saved"],
+        "waterfall_cache_savings_usd": wf_costs["total_cache_savings_usd"],
+        "waterfall_verified_contacts": wf_costs["total_verified_hits"],
+        "waterfall_cpa_usd": wf_costs["overall_cost_per_verified_contact_usd"],
         "mailer_dry_run": mailer_dry_run,
         "funnel_counts": funnel_counts,
         "email_counts": email_counts,

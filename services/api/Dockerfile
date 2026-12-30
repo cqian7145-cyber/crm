@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY packages/core /app/packages/core
 COPY services/knowledge /app/services/knowledge
+COPY services/enricher /app/services/enricher
 COPY services/mailer /app/services/mailer
 COPY services/whatsapp /app/services/whatsapp
 COPY services/intent /app/services/intent
@@ -12,6 +13,7 @@ COPY services/api /app/services/api
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -e /app/packages/core \
     && pip install --no-cache-dir -e /app/services/knowledge \
+    && pip install --no-cache-dir --no-deps -e /app/services/enricher \
     && pip install --no-cache-dir -e /app/services/mailer \
     && pip install --no-cache-dir -e /app/services/whatsapp \
     && pip install --no-cache-dir -e /app/services/intent \

@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
+  FileSignature,
   Filter,
   MailCheck,
   MessageSquareText,
@@ -36,6 +37,8 @@ const FUNNEL_STAGES = [
   { key: "REPLIED", label: "客户已回复", color: "#2563eb" },
   { key: "SURVEYED", label: "已填调研", color: "#16a34a" },
   { key: "MEETING_BOOKED", label: "已约会议", color: "#7c3aed" },
+  { key: "SAMPLE_CONFIRMED", label: "确认打样", color: "#d97706" },
+  { key: "DEAL_WON", label: "已成单", color: "#047857" },
 ];
 
 export default function DashboardPage() {
@@ -223,7 +226,7 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <Card className="p-4">
           <div className="flex items-center justify-between text-zinc-500 text-xs">
             <span>已验证有效邮箱</span>
@@ -277,7 +280,86 @@ export default function DashboardPage() {
             问卷回收率：{stats ? `${stats.survey_response_rate}%` : "—"}
           </div>
         </Card>
+
+        <Link href="/campaigns?tab=waterfall" className="block group">
+          <Card className="p-4 h-full border-amber-200/80 bg-amber-50/25 group-hover:border-amber-400 transition-colors">
+            <div className="flex items-center justify-between text-amber-900 text-xs font-medium">
+              <span>本月决策人补全花费</span>
+              <Filter className="h-3.5 w-3.5 text-amber-700" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-semibold tracking-tight text-zinc-950">
+                ${(stats?.waterfall_month_spend_usd ?? 0).toFixed(3)}
+              </span>
+              <span className="text-[11px] text-zinc-500">
+                / ${(stats?.waterfall_monthly_budget_usd ?? 50).toFixed(0)}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-zinc-600 flex items-center justify-between gap-1">
+              <span>
+                缓存省费 {stats?.waterfall_cache_hits_saved ?? 0} 次 · CPA{" "}
+                {stats?.waterfall_cpa_usd !== null && stats?.waterfall_cpa_usd !== undefined
+                  ? `$${stats.waterfall_cpa_usd.toFixed(3)}`
+                  : "—"}
+              </span>
+              <span className="text-amber-800 group-hover:underline shrink-0">账本 →</span>
+            </div>
+          </Card>
+        </Link>
       </div>
+
+      {/* V3.2 Deal Closing & DocuSeal E-Sign Compact KPI Strip */}
+      <Link href="/deals" className="block group">
+        <Card className="p-4 border-emerald-200/90 bg-gradient-to-r from-emerald-50/40 via-white to-white group-hover:border-emerald-400 transition-colors">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-md bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                <FileSignature className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-zinc-950">
+                  DocuSeal 协议签署与成交闭环（V3.2）
+                </div>
+                <div className="text-[11px] text-zinc-500">
+                  样品协议 / 正式 PI 动态签发 → Webhook 自动推进并停发跟进
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-6 tabular-nums">
+              <div>
+                <div className="text-[10px] text-zinc-500">待签署单据</div>
+                <div className="text-lg font-semibold text-amber-700">
+                  {stats?.pending_signatures_count ?? 0}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-500">已确认打样 (SAMPLE_CONFIRMED)</div>
+                <div className="text-lg font-semibold text-sky-700">
+                  {stats?.sample_confirmed_count ?? 0}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-500">已成单 (DEAL_WON)</div>
+                <div className="text-lg font-semibold text-emerald-700">
+                  {stats?.deal_won_count ?? 0}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-500">累计已签金额 (USD)</div>
+                <div className="text-lg font-semibold font-mono text-emerald-950">
+                  ${(stats?.signed_deal_value_usd ?? 0).toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </div>
+              </div>
+              <span className="text-xs font-medium text-emerald-800 group-hover:underline">
+                协议与签单 →
+              </span>
+            </div>
+          </div>
+        </Card>
+      </Link>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="p-4 lg:col-span-2">

@@ -38,7 +38,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from b2b_core.database import Base
 from b2b_core.enums import (
     AccountHealthStatus,
+    ContactRoleCategory,
     DraftStatus,
+    ESignDocType,
+    ESignDocumentStatus,
+    ESignProviderName,
     EmailLogStatus,
     EmailVerificationStatus,
     Incoterm,
@@ -50,8 +54,10 @@ from b2b_core.enums import (
     KnowledgeFileType,
     LeadSource,
     LeadStatus,
+    LookupOutcome,
     MeetingStatus,
     ParserEngine,
+    ProviderBillingMode,
     ReplyCategory,
     SequenceStatus,
     SuppressionReason,
@@ -81,7 +87,7 @@ class Lead(TimestampMixin, Base):
     __tablename__ = "leads"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('SCRAPED','ENRICHED','LOW_FIT','VERIFIED','CONTACTED','REPLIED','SURVEYED','MEETING_BOOKED','DISQUALIFIED')",
+            "status IN ('SCRAPED','ENRICHED','LOW_FIT','VERIFIED','CONTACTED','REPLIED','SURVEYED','MEETING_BOOKED','SAMPLE_CONFIRMED','DEAL_WON','DISQUALIFIED')",
             name="ck_leads_status",
         ),
         CheckConstraint(
@@ -172,6 +178,11 @@ class Lead(TimestampMixin, Base):
     primary_email: Mapped[str | None] = mapped_column(String(320), nullable=True, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # V3.2 Deal Closing Fields
+    deal_value_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    deal_currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD", server_default="USD")
+    won_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+
     # Relationships
     email_verifications: Mapped[list[EmailVerification]] = relationship(
         back_populates="lead",
@@ -210,6 +221,16 @@ class Lead(TimestampMixin, Base):
     )
     meetings: Mapped[list[Meeting]] = relationship(
         back_populates="lead",
+    )
+    contacts: Mapped[list[LeadContact]] = relationship(
+        back_populates="lead",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    esign_documents: Mapped[list[ESignDocument]] = relationship(
+        back_populates="lead",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
 
@@ -582,6 +603,18 @@ class ICPConfig(TimestampMixin, Base):
             "wa_followup_delay_days >= 1 AND wa_followup_delay_days <= 30",
             name="ck_icp_configs_wa_followup_delay_days",
         ),
+        CheckConstraint(
+            "waterfall_min_icp_score >= 0 AND waterfall_min_icp_score <= 100",
+            name="ck_icp_configs_waterfall_min_icp_score",
+        ),
+        CheckConstraint(
+            "waterfall_daily_budget_usd >= 0 AND waterfall_monthly_budget_usd >= 0",
+            name="ck_icp_configs_waterfall_budgets",
+        ),
+        CheckConstraint(
+            "waterfall_cache_ttl_days >= 1 AND waterfall_cache_ttl_days <= 365",
+            name="ck_icp_configs_waterfall_cache_ttl_days",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -667,6 +700,72 @@ class ICPConfig(TimestampMixin, Base):
     )
     calcom_booking_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     calcom_min_moq: Mapped[int | None] = mapped_column(Integer, nullable=True, default=100, server_default="100")
+
+    # V3.1 BYOK Cost-Ordered Waterfall Decision-Maker Enrichment Config
+    waterfall_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    waterfall_min_icp_score: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=80,
+        server_default="80",
+    )
+    target_buyer_titles: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: [
+            "Purchasing Manager",
+            "Procurement Director",
+            "Head of Supply Chain",
+            "Buyer",
+            "Category Manager",
+            "Managing Director",
+            "Owner",
+        ],
+        server_default=text(
+            '\'["Purchasing Manager","Procurement Director","Head of Supply Chain","Buyer","Category Manager","Managing Director","Owner"]\'::jsonb'
+        ),
+    )
+    waterfall_daily_budget_usd: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("5.00"),
+        server_default="5.00",
+    )
+    waterfall_monthly_budget_usd: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("50.00"),
+        server_default="50.00",
+    )
+    waterfall_cache_ttl_days: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=90,
+        server_default="90",
+    )
+
+    # V3.2 Seller Billing / PI Header & Deal-Won Outbound Webhook
+    seller_company_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    seller_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    seller_bank_details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    default_payment_terms_sample: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="100% Prepaid via PayPal / Stripe / T/T before sample dispatch",
+        server_default="100% Prepaid via PayPal / Stripe / T/T before sample dispatch",
+    )
+    default_payment_terms_bulk: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="30% T/T deposit upon PI confirmation, 70% balance before shipment",
+        server_default="30% T/T deposit upon PI confirmation, 70% balance before shipment",
+    )
+    deal_won_webhook_url: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class EmailReply(TimestampMixin, Base):
@@ -1217,3 +1316,293 @@ class ProductPriceTier(Base):
     )
 
     document: Mapped[KnowledgeDocument] = relationship(back_populates="price_tiers")
+
+
+class EnrichmentProvider(Base):
+    __tablename__ = "enrichment_providers"
+    __table_args__ = (
+        CheckConstraint(
+            "billing_mode IN ('FREE','PER_REQUEST','PER_VERIFIED_HIT')",
+            name="ck_enrichment_providers_billing_mode",
+        ),
+        CheckConstraint("cost_per_lookup_usd >= 0", name="ck_enrichment_providers_cost_nonneg"),
+        CheckConstraint("timeout_sec >= 1 AND timeout_sec <= 120", name="ck_enrichment_providers_timeout"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    provider_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"), index=True)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100, server_default="100", index=True)
+    cost_per_lookup_usd: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4),
+        nullable=False,
+        default=Decimal("0.0000"),
+        server_default="0.0000",
+    )
+    billing_mode: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=ProviderBillingMode.PER_REQUEST.value,
+        server_default=ProviderBillingMode.PER_REQUEST.value,
+    )
+    # Only stores the ENV VAR NAME (e.g. HUNTER_API_KEY) — NEVER raw API secret values!
+    api_key_env_var: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    timeout_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=15, server_default="15")
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class LeadContact(Base):
+    __tablename__ = "lead_contacts"
+    __table_args__ = (
+        CheckConstraint(
+            "role_category IN ('PROCUREMENT','OWNER_EXEC','OPERATIONS','SALES_MGMT','GENERAL')",
+            name="ck_lead_contacts_role_category",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    lead_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("leads.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    first_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    job_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role_category: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=ContactRoleCategory.GENERAL.value,
+        server_default=ContactRoleCategory.GENERAL.value,
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    email_verification_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("email_verifications.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    linkedin_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source_provider: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"), index=True)
+    confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    lead: Mapped[Lead] = relationship(back_populates="contacts")
+    email_verification: Mapped[EmailVerification | None] = relationship()
+
+
+class EnrichmentLookupLog(Base):
+    __tablename__ = "enrichment_lookup_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('HIT_VERIFIED','HIT_REJECTED_BY_VERIFIER','MISS','NO_API_KEY','BUDGET_BLOCKED','ERROR')",
+            name="ck_enrichment_lookup_logs_outcome",
+        ),
+        CheckConstraint("billed_cost_usd >= 0", name="ck_enrichment_lookup_logs_cost_nonneg"),
+        Index("ix_enrichment_lookup_logs_cache_expires", "cache_key", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("leads.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    normalized_domain: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    provider_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    role_group: Mapped[str] = mapped_column(String(64), nullable=False, default="buyer_exec", server_default="buyer_exec")
+    cache_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    cache_hit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"), index=True)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    billed_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4),
+        nullable=False,
+        default=Decimal("0.0000"),
+        server_default="0.0000",
+    )
+    returned_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    returned_contact_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    returned_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    raw_summary_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        index=True,
+    )
+
+    lead: Mapped[Lead | None] = relationship()
+
+
+class ESignDocument(TimestampMixin, Base):
+    __tablename__ = "esign_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "doc_type IN ('SAMPLE_AGREEMENT','FORMAL_PI')",
+            name="ck_esign_documents_doc_type",
+        ),
+        CheckConstraint(
+            "provider IN ('docuseal','documenso','mock')",
+            name="ck_esign_documents_provider",
+        ),
+        CheckConstraint(
+            "incoterm IN ('EXW','FOB','CIF','DDP')",
+            name="ck_esign_documents_incoterm",
+        ),
+        CheckConstraint(
+            "status IN ('SENT','VIEWED','COMPLETED','DECLINED','VOIDED','EXPIRED')",
+            name="ck_esign_documents_status",
+        ),
+        CheckConstraint("subtotal_amount >= 0", name="ck_esign_documents_subtotal_nonneg"),
+        CheckConstraint("shipping_fee >= 0", name="ck_esign_documents_shipping_nonneg"),
+        CheckConstraint("discount_amount >= 0", name="ck_esign_documents_discount_nonneg"),
+        CheckConstraint("total_amount >= 0", name="ck_esign_documents_total_nonneg"),
+        Index("ix_esign_documents_lead_status", "lead_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    lead_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("leads.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    reply_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("email_replies.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    document_number: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    doc_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=ESignDocType.SAMPLE_AGREEMENT.value,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=ESignProviderName.MOCK.value,
+    )
+    external_submission_id: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
+    signing_url: Mapped[str] = mapped_column(Text, nullable=False)
+    signed_pdf_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audit_log_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    buyer_company: Mapped[str] = mapped_column(String(255), nullable=False)
+    buyer_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    buyer_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD", server_default="USD")
+    incoterm: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=Incoterm.FOB.value,
+        server_default=Incoterm.FOB.value,
+    )
+    payment_terms: Mapped[str] = mapped_column(Text, nullable=False)
+    line_items_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    subtotal_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    shipping_fee: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default="0.00",
+    )
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default="0.00",
+    )
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    valid_until: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rendered_html: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=ESignDocumentStatus.SENT.value,
+        server_default=ESignDocumentStatus.SENT.value,
+        index=True,
+    )
+    sent_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    viewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    declined_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decline_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_webhook_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+
+    lead: Mapped[Lead] = relationship(back_populates="esign_documents")
+    reply: Mapped[EmailReply | None] = relationship()
+
+
+class ESignWebhookEvent(Base):
+    __tablename__ = "esign_webhook_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    provider: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    event_key: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    external_submission_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    processed_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    payload_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   BookOpen,
+  FileSignature,
   Inbox,
   Radar,
   Send,
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { href: "/campaigns", label: "发件箱与序列", sub: "Campaigns", icon: Send },
   { href: "/knowledge", label: "产品与报价库", sub: "Catalog & Pricing", icon: BookOpen },
   { href: "/inbox", label: "高意向收件箱", sub: "Replies & Meetings", icon: Inbox },
+  { href: "/deals", label: "协议与签单", sub: "Deals & PI E-Sign", icon: FileSignature },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

@@ -6,7 +6,7 @@ import os
 from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
 
 from b2b_core.config import get_settings
-from b2b_core.models import AIEnrichment, EmailSequence, Lead
+from b2b_core.models import AIEnrichment, EmailSequence, Lead, LeadContact
 
 
 def build_survey_link(lead_id: str, survey_base_url: str | None = None) -> str:
@@ -21,11 +21,22 @@ def build_survey_link(lead_id: str, survey_base_url: str | None = None) -> str:
     return urlunparse(parsed._replace(query=urlencode(params)))
 
 
+def _resolve_contact_first_name(contact: LeadContact | None) -> str:
+    if contact is None:
+        return "there"
+    if contact.first_name and contact.first_name.strip():
+        return contact.first_name.strip()
+    if contact.full_name and contact.full_name.strip():
+        return contact.full_name.strip().split()[0]
+    return "there"
+
+
 def render_template(
     template: str,
     lead: Lead,
     enrichment: AIEnrichment | None = None,
     sequence: EmailSequence | None = None,
+    contact: LeadContact | None = None,
 ) -> str:
     survey_link = build_survey_link(
         str(lead.id),
@@ -40,6 +51,8 @@ def render_template(
         if enrichment and enrichment.main_products
         else (lead.category or "your product line")
     )
+    contact_first_name = _resolve_contact_first_name(contact)
+    contact_title = (contact.job_title or "").strip() if contact is not None else ""
     replacements = {
         "{{company_name}}": lead.company_name,
         "{{icebreaker}}": icebreaker,
@@ -47,6 +60,8 @@ def render_template(
         "{{main_products}}": main_products,
         "{{city}}": lead.city or "",
         "{{country}}": lead.country or "",
+        "{{contact_first_name}}": contact_first_name,
+        "{{contact_title}}": contact_title,
     }
     rendered = template
     for key, val in replacements.items():

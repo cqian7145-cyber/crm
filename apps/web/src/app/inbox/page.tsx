@@ -10,6 +10,7 @@ import {
   ClipboardList,
   DollarSign,
   ExternalLink,
+  FileSignature,
   Mail,
   MessageCircle,
   Package,
@@ -27,6 +28,7 @@ import {
   type RagCitation,
   type WAMessageItem,
 } from "@/lib/api";
+import { IssueEsignModal } from "@/components/IssueEsignModal";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 type ChannelFilter = "ALL" | "EMAIL" | "WHATSAPP";
@@ -61,6 +63,8 @@ interface UnifiedReply {
   uid: string;
   channel: "EMAIL" | "WHATSAPP";
   id: string;
+  leadId: string;
+  buyerEmail: string | null;
   companyName: string;
   sender: string;
   accountLabel: string;
@@ -121,6 +125,7 @@ export default function InboxPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const [esignModalOpen, setEsignModalOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -160,6 +165,8 @@ export default function InboxPage() {
       uid: `email:${r.id}`,
       channel: "EMAIL",
       id: r.id,
+      leadId: r.lead_id,
+      buyerEmail: r.sender_email,
       companyName: r.lead_summary?.company_name || r.sender_email,
       sender: r.sender_email,
       accountLabel: r.sending_account_email || "—",
@@ -185,6 +192,8 @@ export default function InboxPage() {
       uid: `wa:${m.id}`,
       channel: "WHATSAPP",
       id: m.id,
+      leadId: m.lead_id,
+      buyerEmail: m.lead_summary?.primary_email || null,
       companyName: m.lead_summary?.company_name || m.remote_jid,
       sender: m.lead_summary?.phone_e164 || m.remote_jid,
       accountLabel: m.instance_name || "EvolutionAPI",
@@ -566,7 +575,7 @@ export default function InboxPage() {
                         )}
 
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div>
+                          <div className="flex items-center gap-2 flex-wrap">
                             {selectedReply.channel === "EMAIL" && (
                               <Button
                                 variant="outline"
@@ -578,6 +587,15 @@ export default function InboxPage() {
                                 {busy === "regenerate" ? "重生成中..." : "按最新报价重生成草稿"}
                               </Button>
                             )}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setEsignModalOpen(true)}
+                              disabled={busy !== null}
+                            >
+                              <FileSignature className="h-3.5 w-3.5" />
+                              一键签发样品协议 / PI
+                            </Button>
                           </div>
                           <div className="flex items-center gap-2">
                             <Button
@@ -863,6 +881,23 @@ export default function InboxPage() {
             })
           )}
         </div>
+      )}
+
+      {selectedReply && (
+        <IssueEsignModal
+          open={esignModalOpen}
+          onClose={() => setEsignModalOpen(false)}
+          leadId={selectedReply.leadId}
+          buyerCompany={selectedReply.companyName}
+          buyerEmail={selectedReply.buyerEmail}
+          replyId={selectedReply.channel === "EMAIL" ? selectedReply.id : null}
+          onAttachedToReply={(updated) => {
+            if (updated.draft_subject) setDraftSubject(updated.draft_subject);
+            if (updated.draft_body) setDraftBody(updated.draft_body);
+            setNotice(`已将 ${updated.document_number} 签署链接插入当前回复草稿（仍需人工确认后发送）。`);
+            void loadData();
+          }}
+        />
       )}
     </div>
   );

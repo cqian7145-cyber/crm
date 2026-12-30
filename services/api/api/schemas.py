@@ -73,6 +73,24 @@ class IntentSignalSummaryOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class LeadContactOut(BaseModel):
+    id: uuid.UUID
+    lead_id: uuid.UUID
+    full_name: str
+    first_name: str | None = None
+    job_title: str | None = None
+    role_category: str
+    email: str
+    email_verification_id: uuid.UUID | None = None
+    linkedin_url: str | None = None
+    source_provider: str
+    is_primary: bool = False
+    confidence_score: float | None = None
+    created_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
 class LeadOut(BaseModel):
     id: uuid.UUID
     company_name: str
@@ -101,10 +119,14 @@ class LeadOut(BaseModel):
     ooo_reschedule_count: int = 0
     primary_email: str | None = None
     notes: str | None = None
+    deal_value_usd: float | None = None
+    deal_currency: str = "USD"
+    won_at: dt.datetime | None = None
     created_at: dt.datetime
     updated_at: dt.datetime
     ai_enrichment: AIEnrichmentOut | None = None
     email_verifications: list[EmailVerificationOut] = []
+    contacts: list[LeadContactOut] = []
     intent_signals: list[IntentSignalSummaryOut] = []
     calcom_booking_url: str | None = None
 
@@ -279,6 +301,18 @@ class ICPConfigOut(BaseModel):
     intent_keywords: list[str] = []
     calcom_booking_url: str | None = None
     calcom_min_moq: int | None = 100
+    waterfall_enabled: bool = True
+    waterfall_min_icp_score: int = 80
+    target_buyer_titles: list[str] = []
+    waterfall_daily_budget_usd: float = 5.0
+    waterfall_monthly_budget_usd: float = 50.0
+    waterfall_cache_ttl_days: int = 90
+    seller_company_name: str | None = None
+    seller_address: str | None = None
+    seller_bank_details: str | None = None
+    default_payment_terms_sample: str = "100% Prepaid via PayPal / Stripe / T/T before sample dispatch"
+    default_payment_terms_bulk: str = "30% T/T deposit upon PI confirmation, 70% balance before shipment"
+    deal_won_webhook_url: str | None = None
     updated_at: dt.datetime
 
     model_config = {"from_attributes": True}
@@ -294,6 +328,100 @@ class ICPConfigUpdateIn(BaseModel):
     intent_keywords: list[str] | None = None
     calcom_booking_url: str | None = None
     calcom_min_moq: int | None = Field(default=None, ge=0, le=1000000)
+    waterfall_enabled: bool | None = None
+    waterfall_min_icp_score: int | None = Field(default=None, ge=0, le=100)
+    target_buyer_titles: list[str] | None = None
+    waterfall_daily_budget_usd: float | None = Field(default=None, ge=0, le=100000)
+    waterfall_monthly_budget_usd: float | None = Field(default=None, ge=0, le=1000000)
+    waterfall_cache_ttl_days: int | None = Field(default=None, ge=1, le=3650)
+    seller_company_name: str | None = None
+    seller_address: str | None = None
+    seller_bank_details: str | None = None
+    default_payment_terms_sample: str | None = None
+    default_payment_terms_bulk: str | None = None
+    deal_won_webhook_url: str | None = None
+
+
+class ESignLineItemIn(BaseModel):
+    sku_code: str = Field(..., min_length=1, max_length=128)
+    product_name: str = Field(..., min_length=1, max_length=255)
+    qty: int = Field(..., ge=1, le=10000000)
+    unit_price: str | float | int
+    lead_time_days: str | None = None
+
+
+class ESignDocumentCreateIn(BaseModel):
+    lead_id: uuid.UUID
+    reply_id: uuid.UUID | None = None
+    doc_type: str = "SAMPLE_AGREEMENT"
+    buyer_company: str | None = None
+    buyer_name: str | None = None
+    buyer_email: str | None = None
+    currency: str = "USD"
+    incoterm: str = "FOB"
+    payment_terms: str | None = None
+    line_items: list[ESignLineItemIn] = Field(..., min_length=1)
+    shipping_fee: str | float | int = "0.00"
+    discount_amount: str | float | int = "0.00"
+    # Intentionally accepted & ignored if a client sends it — backend ALWAYS recalculates with Decimal!
+    total_amount: str | float | int | None = None
+    valid_until: dt.date | None = None
+    notes: str | None = None
+
+
+class AttachSigningLinkIn(BaseModel):
+    document_id: uuid.UUID
+
+
+class SimulateDocuSealWebhookIn(BaseModel):
+    document_id: uuid.UUID
+    event_type: str = Field(
+        default="form.completed",
+        pattern="^(form\\.viewed|form\\.completed|form\\.declined|submission\\.expired)$",
+    )
+    event_key: str | None = None
+    signed_pdf_url: str | None = None
+    decline_reason: str | None = None
+
+
+class EnrichmentProviderOut(BaseModel):
+    id: uuid.UUID
+    provider_key: str
+    display_name: str
+    is_enabled: bool
+    priority: int
+    cost_per_lookup_usd: float
+    billing_mode: str
+    api_key_env_var: str | None = None
+    has_api_key: bool = False
+    mock_mode: bool = True
+    base_url: str | None = None
+    timeout_sec: int = 15
+    updated_at: dt.datetime
+
+    model_config = {"from_attributes": True}
+
+
+class EnrichmentProviderUpdateIn(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=160)
+    is_enabled: bool | None = None
+    priority: int | None = Field(default=None, ge=0, le=10000)
+    cost_per_lookup_usd: float | None = Field(default=None, ge=0, le=100)
+    billing_mode: str | None = None
+    base_url: str | None = None
+    timeout_sec: int | None = Field(default=None, ge=1, le=120)
+
+
+class WaterfallTriggerIn(BaseModel):
+    override_icp_threshold: bool = True
+    role_group: str = Field(default="buyer_exec", min_length=1, max_length=64)
+
+
+class BatchWaterfallTriggerIn(BaseModel):
+    lead_ids: list[uuid.UUID] = Field(..., min_length=1)
+    respect_auto_gate: bool = False
+    override_icp_threshold: bool = True
+    role_group: str = Field(default="buyer_exec", min_length=1, max_length=64)
 
 
 class ReplyDraftUpdateIn(BaseModel):

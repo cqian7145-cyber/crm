@@ -206,7 +206,22 @@ services:
     volumes:
       - evolution_instances:/evolution/instances
 
+  # ============================================================================
+  # V3.2 (Optional Profile): DocuSeal Open-Source E-Signature Server
+  # Run on demand: `docker compose --profile esign up -d docuseal`
+  # ============================================================================
+  docuseal:
+    image: docuseal/docuseal:latest
+    container_name: b2b-crm-docuseal
+    profiles: ["esign"]
+    restart: unless-stopped
+    ports:
+      - "${DOCUSEAL_PORT:-3001}:3000"
+    volumes:
+      - docuseal_data:/data
+
 volumes:
   postgres_data:
   redis_data:
   evolution_instances:
+  docuseal_data:

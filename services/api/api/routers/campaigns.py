@@ -17,7 +17,11 @@ from b2b_core.enums import (
     SequenceStatus,
 )
 from b2b_core.models import EmailLog, EmailSequence, EmailVerification, Lead
-from mailer.dispatcher import compute_random_delay_seconds, run_dispatch_cycle
+from mailer.dispatcher import (
+    compute_random_delay_seconds,
+    run_dispatch_cycle,
+    select_best_recipient_for_lead,
+)
 from mailer.guards import check_domain_7day_cap, check_icp_gate, is_suppressed
 from mailer.renderer import render_template
 from api.schemas import (
@@ -143,25 +147,10 @@ def enroll_leads_in_sequence(
             skipped.append({"lead_id": str(lead.id), "reason": icp_reason})
             continue
 
-        valid_evs = [
-            ev
-            for ev in lead.email_verifications
-            if ev.status == EmailVerificationStatus.VALID.value
-            and not ev.is_catch_all
-            and not ev.is_disposable
-        ]
-        if not valid_evs:
+        chosen_ev, chosen_contact = select_best_recipient_for_lead(db, lead)
+        if chosen_ev is None:
             skipped.append({"lead_id": str(lead.id), "reason": "no_valid_non_catchall_email"})
             continue
-
-        # Prefer primary_email if valid, else non-role valid email
-        chosen_ev = next(
-            (ev for ev in valid_evs if lead.primary_email and ev.email.lower() == lead.primary_email.lower()),
-            None,
-        )
-        if chosen_ev is None:
-            non_role = [ev for ev in valid_evs if not ev.is_role_account]
-            chosen_ev = non_role[0] if non_role else valid_evs[0]
 
         suppressed, sup_reason = is_suppressed(db, chosen_ev.email)
         if suppressed:
@@ -196,8 +185,12 @@ def enroll_leads_in_sequence(
             else:
                 scheduled_at = now + dt.timedelta(days=delay_days, seconds=offset_seconds)
 
-            subject = render_template(step["subject_template"], lead, lead.ai_enrichment, seq)
-            body = render_template(step["body_template"], lead, lead.ai_enrichment, seq)
+            subject = render_template(
+                step["subject_template"], lead, lead.ai_enrichment, seq, contact=chosen_contact
+            )
+            body = render_template(
+                step["body_template"], lead, lead.ai_enrichment, seq, contact=chosen_contact
+            )
             log = EmailLog(
                 lead_id=lead.id,
                 email_verification_id=chosen_ev.id,
