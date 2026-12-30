@@ -193,6 +193,16 @@ export interface ICPConfig {
   updated_at: string;
 }
 
+export interface RagCitation {
+  document_id: string;
+  filename: string;
+  page_or_sheet: string | null;
+  sku_code: string | null;
+  excerpt: string;
+  is_expired?: boolean;
+  effective_until?: string | null;
+}
+
 export interface EmailReplyItem {
   id: string;
   lead_id: string;
@@ -213,6 +223,8 @@ export interface EmailReplyItem {
   draft_body: string | null;
   draft_status: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "DISCARDED";
   reviewed_at: string | null;
+  rag_citations?: RagCitation[];
+  pricing_warning?: string | null;
   mailer_dry_run: boolean;
   lead_summary: {
     company_name: string;
@@ -273,6 +285,8 @@ export interface WAMessageItem {
   draft_body: string | null;
   draft_status: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "DISCARDED";
   reviewed_at: string | null;
+  rag_citations?: RagCitation[];
+  pricing_warning?: string | null;
   error_message: string | null;
   created_at: string;
   wa_dry_run: boolean;
@@ -649,4 +663,182 @@ export const api = {
     const qs = sp.toString();
     return request<MeetingItem[]>(`/api/meetings${qs ? `?${qs}` : ""}`);
   },
+
+  // V3.0 Docling + pgvector Knowledge Base & RAG
+  uploadKnowledgeDocument: (formData: FormData) =>
+    request<KnowledgeDocumentItem>("/api/knowledge/upload", {
+      method: "POST",
+      body: formData,
+    }),
+
+  getKnowledgeDocuments: (params?: { file_type?: string; is_active?: boolean }) => {
+    const sp = new URLSearchParams();
+    if (params?.file_type) sp.set("file_type", params.file_type);
+    if (params?.is_active !== undefined) sp.set("is_active", String(params.is_active));
+    const qs = sp.toString();
+    return request<KnowledgeDocumentItem[]>(`/api/knowledge/documents${qs ? `?${qs}` : ""}`);
+  },
+
+  getKnowledgeDocumentDetail: (docId: string) =>
+    request<KnowledgeDocumentDetail>(`/api/knowledge/documents/${docId}`),
+
+  updateKnowledgeDocument: (
+    docId: string,
+    payload: {
+      title?: string;
+      is_active?: boolean;
+      effective_until?: string | null;
+      clear_effective_until?: boolean;
+    }
+  ) =>
+    request<KnowledgeDocumentItem>(`/api/knowledge/documents/${docId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteKnowledgeDocument: (docId: string) =>
+    request<void>(`/api/knowledge/documents/${docId}`, { method: "DELETE" }),
+
+  getKnowledgeSkus: (params?: { sku_code?: string; incoterm?: string; is_active?: boolean }) => {
+    const sp = new URLSearchParams();
+    if (params?.sku_code) sp.set("sku_code", params.sku_code);
+    if (params?.incoterm) sp.set("incoterm", params.incoterm);
+    if (params?.is_active !== undefined) sp.set("is_active", String(params.is_active));
+    const qs = sp.toString();
+    return request<ProductPriceTierItem[]>(`/api/knowledge/skus${qs ? `?${qs}` : ""}`);
+  },
+
+  searchKnowledge: (query: string, top_k = 5) =>
+    request<KnowledgeSearchResponse>("/api/knowledge/search", {
+      method: "POST",
+      body: JSON.stringify({ query, top_k }),
+    }),
+
+  regenerateReplyDraft: (replyId: string) =>
+    request<{
+      id: string;
+      ai_category: string;
+      ai_summary: string;
+      draft_subject: string | null;
+      draft_body: string | null;
+      draft_status: string;
+      rag_citations: RagCitation[];
+      pricing_warning: string | null;
+    }>(`/api/replies/${replyId}/regenerate-draft`, { method: "POST" }),
 };
+
+export interface KnowledgeDocumentItem {
+  id: string;
+  title: string;
+  filename: string;
+  file_type: "PDF_CATALOG" | "EXCEL_PRICING" | "CERTIFICATION" | "OTHER";
+  sha256_hash: string;
+  parser_engine: "docling" | "lightweight";
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  chunk_count: number;
+  sku_count: number;
+  currency: string;
+  incoterm_default: "EXW" | "FOB" | "CIF" | "DDP";
+  effective_from: string | null;
+  effective_until: string | null;
+  is_expired: boolean;
+  is_active: boolean;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductPriceTierItem {
+  id: string;
+  document_id: string;
+  document_title: string | null;
+  filename: string | null;
+  sku_code: string;
+  product_name: string;
+  category: string | null;
+  moq: number;
+  max_qty: number | null;
+  unit_price: number;
+  currency: string;
+  incoterm: "EXW" | "FOB" | "CIF" | "DDP";
+  lead_time_days: string | null;
+  packaging_info: string | null;
+  certifications: string[];
+  is_active: boolean;
+  effective_until: string | null;
+  is_expired: boolean;
+}
+
+export interface KnowledgeChunkPreview {
+  id: string;
+  chunk_index: number;
+  section_title: string | null;
+  page_or_sheet: string | null;
+  chunk_type: "TEXT" | "TABLE" | "SKU_ROW";
+  content_markdown: string;
+  metadata_json: Record<string, unknown>;
+}
+
+export interface KnowledgeDocumentDetail extends KnowledgeDocumentItem {
+  price_tiers: ProductPriceTierItem[];
+  chunks: KnowledgeChunkPreview[];
+}
+
+export interface KnowledgeSearchResponse {
+  query: string;
+  intent: {
+    sku_codes: string[];
+    requested_qty: number | null;
+    requested_incoterms: string[];
+    ddp_destination: string | null;
+  };
+  valid_price_tiers: Array<{
+    tier_id: string;
+    document_id: string;
+    filename: string;
+    document_title: string;
+    sku_code: string;
+    product_name: string;
+    moq: number;
+    max_qty: number | null;
+    unit_price: number;
+    currency: string;
+    incoterm: string;
+    lead_time_days: string | null;
+    packaging_info: string | null;
+    certifications: string[];
+    effective_until: string | null;
+    is_expired: boolean;
+    exact_qty_match: boolean;
+  }>;
+  expired_price_tiers: Array<{
+    tier_id: string;
+    document_id: string;
+    filename: string;
+    sku_code: string;
+    product_name: string;
+    unit_price: number;
+    currency: string;
+    incoterm: string;
+    effective_until: string | null;
+    is_expired: boolean;
+  }>;
+  chunks: Array<{
+    chunk_id: string;
+    document_id: string;
+    filename: string;
+    document_title: string;
+    section_title: string | null;
+    page_or_sheet: string | null;
+    chunk_type: string;
+    content_markdown: string;
+    rrf_score: number;
+    vector_score: number | null;
+    fts_score: number | null;
+    effective_until: string | null;
+    is_expired: boolean;
+  }>;
+  rag_citations: RagCitation[];
+  pricing_warning: string | null;
+  missing_placeholders: string[];
+}

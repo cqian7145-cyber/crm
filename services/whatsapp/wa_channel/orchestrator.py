@@ -591,6 +591,8 @@ def process_inbound_wa_message(
         ai_summary = "Prospect replied with opt-out/STOP keyword on WhatsApp; suppressed across all channels."
         draft_body = None
         draft_status = DraftStatus.NOT_NEEDED.value
+        rag_citations: list[dict[str, Any]] = []
+        pricing_warning: str | None = None
     else:
         triage = classify_and_draft_reply(
             lead=lead,
@@ -599,12 +601,15 @@ def process_inbound_wa_message(
             cleaned_body=body_clean,
             icp_config=icp_cfg,
             mock_llm=mock_llm,
+            db=db,
         )
         ai_category = triage.ai_category
         ai_confidence = triage.ai_confidence
         ai_summary = triage.ai_summary
         draft_body = _make_wa_reply_draft(triage.draft_body)
         draft_status = triage.draft_status
+        rag_citations = triage.rag_citations
+        pricing_warning = triage.pricing_warning
 
     cancelled = {"cancelled_emails": 0, "cancelled_wa": 0}
     suppressed_targets: dict[str, list[str]] = {"emails": [], "domains": [], "phones": []}
@@ -663,6 +668,8 @@ def process_inbound_wa_message(
         ai_summary=ai_summary,
         draft_body=draft_body,
         draft_status=draft_status,
+        rag_citations=rag_citations,
+        pricing_warning=pricing_warning,
     )
     db.add(inbound_row)
     db.commit()

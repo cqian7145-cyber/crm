@@ -13,6 +13,7 @@ from api.routers import (
     dashboard,
     inbox,
     intent_calcom,
+    knowledge,
     leads,
     replies,
     suppression,
@@ -24,7 +25,7 @@ settings = get_settings()
 
 app = FastAPI(
     title="Cross-Border B2B Outbound Workbench API",
-    version="0.2.2",
+    version="0.3.0",
 )
 
 app.add_middleware(
@@ -46,6 +47,7 @@ app.include_router(config.router)
 app.include_router(replies.router)
 app.include_router(whatsapp.router)
 app.include_router(intent_calcom.router)
+app.include_router(knowledge.router)
 
 
 @app.get("/health")

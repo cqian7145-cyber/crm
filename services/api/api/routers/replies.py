@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from b2b_core.config import get_settings
 from b2b_core.database import get_db
-from b2b_core.enums import DraftStatus, EmailLogStatus
-from b2b_core.models import EmailLog, EmailReply, Lead, SendingAccount
+from b2b_core.enums import DraftStatus, EmailLogStatus, ReplyCategory
+from b2b_core.icp_defaults import get_or_create_active_icp_config
+from b2b_core.models import AIEnrichment, EmailLog, EmailReply, Lead, SendingAccount
 from mailer.dispatcher import send_approved_reply_draft
 from mailer.imap_listener import IncomingEmailEvent, process_incoming_message
+from mailer.reply_ai import classify_and_draft_reply
 from api.schemas import ReplyDraftUpdateIn, SimulateReplyIn
 
 router = APIRouter(prefix="/api", tags=["replies"])
@@ -79,6 +81,8 @@ def list_replies(
             "draft_body": r.draft_body,
             "draft_status": r.draft_status,
             "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+            "rag_citations": list(r.rag_citations or []),
+            "pricing_warning": r.pricing_warning,
             "mailer_dry_run": dry_run,
             "lead_summary": {
                 "company_name": r.lead.company_name,
@@ -131,6 +135,57 @@ def update_reply_draft(
         "draft_body": reply.draft_body,
         "draft_status": reply.draft_status,
         "reviewed_at": reply.reviewed_at.isoformat() if reply.reviewed_at else None,
+    }
+
+
+@router.post("/replies/{reply_id}/regenerate-draft")
+def regenerate_reply_draft(reply_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Regenerate an INTERESTED/OBJECTION reply draft using the latest Knowledge Base & Tiered Pricing."""
+    reply = db.get(EmailReply, reply_id)
+    if reply is None:
+        raise HTTPException(status_code=404, detail="Email reply not found")
+    if reply.draft_status == DraftStatus.APPROVED_SENT.value:
+        raise HTTPException(status_code=400, detail="Cannot regenerate a draft that has already been sent")
+    if reply.ai_category not in (ReplyCategory.INTERESTED.value, ReplyCategory.OBJECTION.value):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Draft regeneration only applies to INTERESTED/OBJECTION replies (got {reply.ai_category})",
+        )
+
+    lead = db.get(Lead, reply.lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Associated lead not found")
+
+    icp_config = get_or_create_active_icp_config(db)
+    enrichment = db.execute(select(AIEnrichment).where(AIEnrichment.lead_id == lead.id)).scalar_one_or_none()
+
+    triage = classify_and_draft_reply(
+        lead=lead,
+        enrichment=enrichment,
+        subject=reply.subject,
+        cleaned_body=reply.body_text,
+        icp_config=icp_config,
+        db=db,
+    )
+
+    reply.draft_subject = triage.draft_subject or reply.draft_subject
+    reply.draft_body = triage.draft_body
+    reply.draft_status = DraftStatus.PENDING.value if triage.draft_body else DraftStatus.NOT_NEEDED.value
+    reply.rag_citations = triage.rag_citations
+    reply.pricing_warning = triage.pricing_warning
+    reply.ai_summary = triage.ai_summary
+
+    db.commit()
+    db.refresh(reply)
+    return {
+        "id": str(reply.id),
+        "ai_category": reply.ai_category,
+        "ai_summary": reply.ai_summary,
+        "draft_subject": reply.draft_subject,
+        "draft_body": reply.draft_body,
+        "draft_status": reply.draft_status,
+        "rag_citations": list(reply.rag_citations or []),
+        "pricing_warning": reply.pricing_warning,
     }
 
 

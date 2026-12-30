@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   CalendarCheck,
   CalendarClock,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   Package,
   RefreshCw,
   Send,
+  Sparkles,
   Trash2,
   Video,
 } from "lucide-react";
@@ -22,6 +24,7 @@ import {
   type EmailReplyItem,
   type InboxItem,
   type MeetingItem,
+  type RagCitation,
   type WAMessageItem,
 } from "@/lib/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
@@ -74,6 +77,8 @@ interface UnifiedReply {
   draftBody: string | null;
   draftStatus: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "DISCARDED";
   reviewedAt: string | null;
+  ragCitations: RagCitation[];
+  pricingWarning: string | null;
   dryRun: boolean;
 }
 
@@ -171,6 +176,8 @@ export default function InboxPage() {
       draftBody: r.draft_body,
       draftStatus: r.draft_status,
       reviewedAt: r.reviewed_at,
+      ragCitations: r.rag_citations || [],
+      pricingWarning: r.pricing_warning || null,
       dryRun: r.mailer_dry_run,
     }));
 
@@ -194,6 +201,8 @@ export default function InboxPage() {
       draftBody: m.draft_body,
       draftStatus: m.draft_status,
       reviewedAt: m.reviewed_at,
+      ragCitations: m.rag_citations || [],
+      pricingWarning: m.pricing_warning || null,
       dryRun: m.wa_dry_run,
     }));
 
@@ -272,6 +281,25 @@ export default function InboxPage() {
       await loadData();
     } catch (err) {
       setNotice(`丢弃失败：${err instanceof Error ? err.message : "未知错误"}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRegenerateDraft = async () => {
+    if (!selectedReply || selectedReply.channel !== "EMAIL") return;
+    setBusy("regenerate");
+    setNotice(null);
+    try {
+      const res = await api.regenerateReplyDraft(selectedReply.id);
+      setDraftSubject(res.draft_subject || draftSubject);
+      setDraftBody(res.draft_body || "");
+      setNotice(
+        `已按最新产品目录与阶梯报价库重生成草稿（引用依据 ${res.rag_citations.length} 条${res.pricing_warning ? "，含报价预警" : ""}）。`
+      );
+      await loadData();
+    } catch (err) {
+      setNotice(`重生成失败：${err instanceof Error ? err.message : "未知错误"}`);
     } finally {
       setBusy(null);
     }
@@ -516,42 +544,114 @@ export default function InboxPage() {
                           />
                         )}
                         <Textarea
-                          rows={6}
+                          rows={7}
                           value={draftBody}
                           onChange={(e) => setDraftBody(e.target.value)}
                           placeholder="人工审核并微调 AI 草拟回复..."
                           disabled={selectedReply.draftStatus === "DISCARDED"}
                         />
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleDiscardDraft()}
-                            disabled={
-                              busy !== null || selectedReply.draftStatus === "DISCARDED"
-                            }
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            丢弃
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => void handleSaveDraftAndApprove()}
-                            disabled={
-                              busy !== null ||
-                              !draftBody.trim() ||
-                              selectedReply.draftStatus === "DISCARDED"
-                            }
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            {busy === "approve"
-                              ? "发送中..."
-                              : selectedReply.dryRun
-                                ? `确认发送 (${selectedReply.channel === "WHATSAPP" ? "WA Dry-run" : "Dry-run"})`
-                                : "确认发送"}
-                          </Button>
+
+                        {selectedReply.pricingWarning && (
+                          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 flex items-start gap-2">
+                            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                            <div className="space-y-0.5">
+                              <div className="font-semibold">
+                                报价风险预警（发送前请务必人工核对或补全占位符）
+                              </div>
+                              <div className="text-[11px] text-amber-900 leading-relaxed">
+                                {selectedReply.pricingWarning}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div>
+                            {selectedReply.channel === "EMAIL" && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleRegenerateDraft()}
+                                disabled={busy !== null}
+                              >
+                                <Sparkles className="h-3.5 w-3.5" />
+                                {busy === "regenerate" ? "重生成中..." : "按最新报价重生成草稿"}
+                              </Button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void handleDiscardDraft()}
+                              disabled={
+                                busy !== null || selectedReply.draftStatus === "DISCARDED"
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              丢弃
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() => void handleSaveDraftAndApprove()}
+                              disabled={
+                                busy !== null ||
+                                !draftBody.trim() ||
+                                selectedReply.draftStatus === "DISCARDED"
+                              }
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              {busy === "approve"
+                                ? "发送中..."
+                                : selectedReply.dryRun
+                                  ? `确认发送 (${selectedReply.channel === "WHATSAPP" ? "WA Dry-run" : "Dry-run"})`
+                                  : "确认发送"}
+                            </Button>
+                          </div>
                         </div>
                       </>
+                    )}
+
+                    {selectedReply.ragCitations.length > 0 && (
+                      <details
+                        open
+                        className="rounded-md border border-zinc-200 bg-zinc-50/80 p-3 text-xs"
+                      >
+                        <summary className="cursor-pointer font-semibold text-zinc-800 flex items-center gap-1.5 select-none">
+                          <BookOpen className="h-3.5 w-3.5 text-emerald-700" />
+                          AI 报价与目录引用依据（RAG · {selectedReply.ragCitations.length} 条）
+                        </summary>
+                        <div className="mt-2.5 space-y-2">
+                          {selectedReply.ragCitations.map((cit, idx) => (
+                            <div
+                              key={`${cit.document_id}-${idx}`}
+                              className={`rounded border p-2.5 text-[11px] space-y-1 ${
+                                cit.is_expired
+                                  ? "border-red-200 bg-red-50/50"
+                                  : "border-zinc-200 bg-white"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-semibold text-zinc-900">
+                                    {cit.filename}
+                                  </span>
+                                  {cit.page_or_sheet && (
+                                    <span className="text-zinc-500">· {cit.page_or_sheet}</span>
+                                  )}
+                                  {cit.sku_code && <Badge variant="info">{cit.sku_code}</Badge>}
+                                </div>
+                                {cit.is_expired && (
+                                  <Badge variant="danger">
+                                    已过期 ({cit.effective_until || "旧价禁套用"})
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-zinc-700 leading-relaxed">{cit.excerpt}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
                     )}
                   </div>
                 )}

@@ -279,6 +279,7 @@ def process_incoming_message(
         cleaned_body=cleaned_body,
         icp_config=icp_config,
         mock_llm=mock_llm,
+        db=db,
     )
 
     now = dt.datetime.now(dt.timezone.utc)
@@ -391,6 +392,8 @@ def process_incoming_message(
         draft_subject=triage.draft_subject,
         draft_body=triage.draft_body,
         draft_status=triage.draft_status,
+        rag_citations=triage.rag_citations,
+        pricing_warning=triage.pricing_warning,
     )
     db.add(reply_row)
     db.commit()
@@ -407,6 +410,9 @@ def process_incoming_message(
         "ai_confidence": reply_row.ai_confidence,
         "ai_summary": reply_row.ai_summary,
         "draft_status": reply_row.draft_status,
+        "draft_body": reply_row.draft_body,
+        "rag_citations": reply_row.rag_citations,
+        "pricing_warning": reply_row.pricing_warning,
         "ooo_return_date": reply_row.ooo_return_date.isoformat() if reply_row.ooo_return_date else None,
         "ooo_reschedule_count": lead.ooo_reschedule_count,
         "snooze_until": snooze_until_iso,

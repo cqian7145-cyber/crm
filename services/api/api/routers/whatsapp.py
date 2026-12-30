@@ -330,6 +330,8 @@ def list_wa_messages(
             "draft_body": m.draft_body,
             "draft_status": m.draft_status,
             "reviewed_at": m.reviewed_at.isoformat() if m.reviewed_at else None,
+            "rag_citations": list(m.rag_citations or []),
+            "pricing_warning": m.pricing_warning,
             "error_message": m.error_message,
             "created_at": m.created_at.isoformat(),
             "wa_dry_run": dry_run,

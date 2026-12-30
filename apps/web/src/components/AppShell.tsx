@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  BookOpen,
   Inbox,
   Radar,
   Send,
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/signals", label: "意图雷达", sub: "Intent Signals", icon: Radar },
   { href: "/leads", label: "线索清洗", sub: "Leads Pipeline", icon: Users },
   { href: "/campaigns", label: "发件箱与序列", sub: "Campaigns", icon: Send },
+  { href: "/knowledge", label: "产品与报价库", sub: "Catalog & Pricing", icon: BookOpen },
   { href: "/inbox", label: "高意向收件箱", sub: "Replies & Meetings", icon: Inbox },
 ];
 

@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from decimal import Decimal
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -23,6 +25,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -38,12 +41,17 @@ from b2b_core.enums import (
     DraftStatus,
     EmailLogStatus,
     EmailVerificationStatus,
+    Incoterm,
     IntentLevel,
     IntentSignalStatus,
     IntentSourcePlatform,
+    KnowledgeChunkType,
+    KnowledgeDocumentStatus,
+    KnowledgeFileType,
     LeadSource,
     LeadStatus,
     MeetingStatus,
+    ParserEngine,
     ReplyCategory,
     SequenceStatus,
     SuppressionReason,
@@ -729,6 +737,13 @@ class EmailReply(TimestampMixin, Base):
         index=True,
     )
     reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rag_citations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    pricing_warning: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     lead: Mapped[Lead] = relationship(back_populates="email_replies")
     email_log: Mapped[EmailLog | None] = relationship()
@@ -864,6 +879,13 @@ class WAMessage(TimestampMixin, Base):
         index=True,
     )
     reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rag_citations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    pricing_warning: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     lead: Mapped[Lead] = relationship(back_populates="wa_messages")
@@ -1000,3 +1022,198 @@ class Meeting(TimestampMixin, Base):
     )
 
     lead: Mapped[Lead | None] = relationship(back_populates="meetings")
+
+
+class KnowledgeDocument(TimestampMixin, Base):
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "file_type IN ('PDF_CATALOG','EXCEL_PRICING','CERTIFICATION','OTHER')",
+            name="ck_knowledge_documents_file_type",
+        ),
+        CheckConstraint(
+            "parser_engine IN ('docling','lightweight')",
+            name="ck_knowledge_documents_parser_engine",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING','PROCESSING','READY','FAILED')",
+            name="ck_knowledge_documents_status",
+        ),
+        CheckConstraint(
+            "incoterm_default IN ('EXW','FOB','CIF','DDP')",
+            name="ck_knowledge_documents_incoterm_default",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=KnowledgeFileType.PDF_CATALOG.value,
+        server_default=KnowledgeFileType.PDF_CATALOG.value,
+        index=True,
+    )
+    storage_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    parser_engine: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=ParserEngine.LIGHTWEIGHT.value,
+        server_default=ParserEngine.LIGHTWEIGHT.value,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=KnowledgeDocumentStatus.PENDING.value,
+        server_default=KnowledgeDocumentStatus.PENDING.value,
+        index=True,
+    )
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    sku_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    currency: Mapped[str] = mapped_column(String(16), nullable=False, default="USD", server_default="USD")
+    incoterm_default: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=Incoterm.FOB.value,
+        server_default=Incoterm.FOB.value,
+    )
+    effective_from: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    effective_until: Mapped[dt.date | None] = mapped_column(Date, nullable=True, index=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+        index=True,
+    )
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    chunks: Mapped[list[KnowledgeChunk]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    price_tiers: Mapped[list[ProductPriceTier]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class KnowledgeChunk(Base):
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        CheckConstraint(
+            "chunk_type IN ('TEXT','TABLE','SKU_ROW')",
+            name="ck_knowledge_chunks_chunk_type",
+        ),
+        Index("ix_knowledge_chunks_doc_idx", "document_id", "chunk_index"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    section_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    page_or_sheet: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    chunk_type: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=KnowledgeChunkType.TEXT.value,
+        server_default=KnowledgeChunkType.TEXT.value,
+        index=True,
+    )
+    content_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    document: Mapped[KnowledgeDocument] = relationship(back_populates="chunks")
+
+
+class ProductPriceTier(Base):
+    __tablename__ = "product_price_tiers"
+    __table_args__ = (
+        CheckConstraint("moq >= 1", name="ck_product_price_tiers_moq"),
+        CheckConstraint("max_qty IS NULL OR max_qty >= moq", name="ck_product_price_tiers_max_qty"),
+        CheckConstraint("unit_price >= 0", name="ck_product_price_tiers_unit_price"),
+        CheckConstraint(
+            "incoterm IN ('EXW','FOB','CIF','DDP')",
+            name="ck_product_price_tiers_incoterm",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    sku_code: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    moq: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    max_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(16), nullable=False, default="USD", server_default="USD")
+    incoterm: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=Incoterm.FOB.value,
+        server_default=Incoterm.FOB.value,
+        index=True,
+    )
+    lead_time_days: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    packaging_info: Mapped[str | None] = mapped_column(Text, nullable=True)
+    certifications: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    raw_row_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+        index=True,
+    )
+
+    document: Mapped[KnowledgeDocument] = relationship(back_populates="price_tiers")

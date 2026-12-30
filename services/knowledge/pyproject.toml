@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "b2b-knowledge-rag"
+version = "0.3.0"
+description = "V3.0 Docling + pgvector Product Catalog, Tiered Pricing Extractor, and Hybrid RRF Retriever"
+requires-python = ">=3.11"
+dependencies = [
+    "b2b-core>=0.1.0",
+    "httpx>=0.27.0",
+    "openpyxl>=3.1.0",
+    "pypdf>=5.0.0",
+    "pgvector>=0.3.6",
+]
+
+[project.optional-dependencies]
+docling = [
+    "docling>=2.0.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "fpdf2>=2.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["knowledge_rag*"]

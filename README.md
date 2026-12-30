@@ -99,7 +99,17 @@ make smoke-test        # V1: CSV导入 -> 补全验真 -> Dry-run 轮询 -> Type
 make smoke-test-v2     # V2.0: ICP 0-100 打分门控 + IMAP 4 分类与人工审核草稿
 make smoke-test-v2-1   # V2.1: EvolutionAPI WhatsApp 兜底/跟进 + 跨渠道停发与黑名单
 make smoke-test-v2-2   # V2.2: 意图信号雷达 -> 转线索 -> Typebot Cal.com CTA -> HMAC 会议闭环
+make smoke-test-v3     # V3.0: Docling/pgvector 报价库入库 -> 混合 RAG 精准草拟 -> 过期预警
 ```
+
+> **V3.0 PostgreSQL `pgvector` 升级说明（Alpine → Debian 卷兼容）**：`docker-compose.yml` 已升级为官方 `pgvector/pgvector:pg16`（Debian/glibc）。若本地已有旧版 `postgres:16-alpine`（musl）数据卷，升级前请先执行逻辑备份再重建卷以避免 collation 版本冲突：
+> ```bash
+> docker exec b2b-crm-postgres pg_dump -U b2b_crm -d b2b_crm --no-owner --no-acl > backup.sql
+> docker compose stop postgres && docker compose rm -f postgres && docker volume rm crm_postgres_data
+> docker compose up -d postgres && sleep 5
+> docker exec -i b2b-crm-postgres psql -U b2b_crm -d b2b_crm < backup.sql
+> make migrate
+> ```
 
 ### 4. 单 URL 端到端 CLI 验证（Module 2 + Module 3）
 ```bash
