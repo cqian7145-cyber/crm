@@ -17,6 +17,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+from b2b_core.buyer_schema_v1 import tables
+tables(Base.metadata)
+
 target_metadata = Base.metadata
 
 

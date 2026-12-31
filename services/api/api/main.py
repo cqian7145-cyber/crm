@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from b2b_core.config import get_settings
+from api.buyers.app import router as buyer_router
 from api.routers import (
     accounts,
     campaigns,
@@ -41,6 +42,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(buyer_router)
 app.include_router(settings_router.router)
 app.include_router(tasks.router)
 app.include_router(outreach.router)
