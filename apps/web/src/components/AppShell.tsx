@@ -41,6 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (pathname === "/buyers") return;
     loadSettings();
     const handler = (ev: Event) => {
       const custom = ev as CustomEvent<SystemSettings>;
@@ -59,7 +60,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("b2b:settings-updated", handler);
       window.removeEventListener("b2b:open-onboarding", openOnboardingHandler);
     };
-  }, [loadSettings]);
+  }, [loadSettings, pathname]);
+
+  if (pathname === "/buyers") return <div className="min-h-screen bg-zinc-50">{children}</div>;
 
   const mode = settings?.runtime_mode || "DEMO";
   const isDemo = mode === "DEMO";

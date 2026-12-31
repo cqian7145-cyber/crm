@@ -1,5 +1,7 @@
 # 跨境 B2B 主动获客、需求调研与冷邮件营销工作台（MVP 生产级）
 
+> **买家工作台试点**　首次使用请看 [Windows 启动、令牌配置和 CSV 试跑](docs/buyers.md)。数据库升级后打开 [/buyers](http://localhost:3000/buyers)。原有单用户 API 与新工作区的权限边界不同，多人使用前请核对部署说明。
+
 面向跨境 B2B 卖家（寻找海外线下实体店、区域分销商、本地服务商）的轻量级、高转化主动获客工作台，完整跑通：
 
 > **Google Maps 线索抓取（Gosom） → 官网补全与清洗（Crawl4AI + LLM） → 邮箱真伪验真（Go Email Verifier） → 多副域名慢速轮询冷邮件 + IMAP 回复停发 → Typebot 交互式采购需求回收**

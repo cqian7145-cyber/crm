@@ -2,7 +2,7 @@
 
 import os
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
 import httpx
@@ -75,6 +75,25 @@ def ingest(b: Batch, s: Annotated[Store, Depends(session)]):
     except IntegrityError:
         s.db.rollback()
         raise HTTPException(409, "存在不可合并的记录，请由管理员检查批次") from None
+
+
+def calibration(ranked):
+    """Keep the immutable rubric independent from human outcomes."""
+    result = []
+    for low, high in ((90, 100), (75, 89), (50, 74), (0, 49)):
+        group = [a for a in ranked if low <= a["fit"] <= high and a["label"]]
+        positive = sum(a["label"] == "fit" for a in group)
+        result.append(
+            {
+                "band": f"{low}–{high}",
+                "n": len(group),
+                "positive": positive,
+                "precision": round(positive / len(group), 3)
+                if len(group) >= 20
+                else None,
+            }
+        )
+    return result
 
 
 @router.get("")
@@ -163,6 +182,7 @@ def dashboard(s: Annotated[Store, Depends(session)], task: str = ""):
         "watches": [present(w) for w in watches],
         "alerts": alerts[::-1],
         "ledger": [present(r) for r in s.rows("ledger")] if s.m.role == "admin" else [],
+        "calibration": calibration(ranked),
         "feedback": Counter(a["stage"] for a in ranked),
         "due": [
             dict(account=aid, name=accounts[aid]["data"]["name"], **o)
@@ -398,6 +418,27 @@ def activity(aid: str, b: Action, s: Annotated[Store, Depends(session)]):
                     )
                     op["appointment"] = b.appointment.isoformat()
                 op.update(stage=ev, requirement=b.note)
+                if (
+                    os.getenv("BUYER_FOLLOWUPS") == "1"
+                    and ev in {"sample", "inquiry"}
+                    and not op.get("due")
+                    and data.get("label") == "fit"
+                ):
+                    days = 1 if ev == "inquiry" else 3
+                    op.update(
+                        due=(now().date() + timedelta(days=days)).isoformat(),
+                        next_action="核对报价条件"
+                        if ev == "inquiry"
+                        else "确认样品规格及寄送安排",
+                    )
+                    s.log(
+                        aid,
+                        "todo",
+                        task=b.task,
+                        note=op["next_action"],
+                        due=op["due"],
+                        rule="followup-v1",
+                    )
     if record:
         s.update("opportunity", record["id"], op)
     else:

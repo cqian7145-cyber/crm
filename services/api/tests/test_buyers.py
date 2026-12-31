@@ -268,3 +268,31 @@ def test_synthetic_matching_pairs():
         }
         other = dict(row, address=" mall " if i % 2 else "Other mall")
         assert (identity("SG", row, "s") == identity("SG", other, "s")) == bool(i % 2)
+
+
+def test_p20_feedback_and_workflow(api, monkeypatch):
+    rows = "".join(ROW.replace("SG123", f"SG{i}") for i in range(20))
+    task = commit(api, batch(text=rows))
+    items = api()["accounts"]
+    for i, a in enumerate(items):
+        path = "/accounts/" + a["id"] + "/activity"
+        api(path, {"task": task, "event": "fit" if i < 15 else "unfit"})
+    assert api()["stats"][0]["p20"] == 0.75
+    assert api()["calibration"][0]["precision"] == 0.75
+    path = "/accounts/" + items[0]["id"]
+    monkeypatch.setenv("BUYER_FOLLOWUPS", "1")
+    for event in ["consent", "inquiry", "sample"]:
+        api(path + "/activity", {"task": task, "event": event, "note": "test"})
+    info = api(path + "?task=" + task)
+    assert info["opportunity"]["next_action"] == "核对报价条件"
+    assert len([e for e in info["history"] if e["event"] == "todo"]) == 1
+
+
+def test_localized_market_and_privileges(api, monkeypatch):
+    api("/import", batch(), user="e", code=403)
+    monkeypatch.setenv("BUYER_EXPANSION", "1")
+    b = batch(text=ROW.replace("lamp", "風筒"))
+    b["product"].update(category="hair dryer", markets=["HK"])
+    b["market"] = "HK"
+    commit(api, b)
+    assert api()["accounts"][0]["points"]["品类"] == 30

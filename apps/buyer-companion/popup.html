@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>保存企业</title>
+  <style>
+    body {
+      width: 320px;
+      padding: 16px;
+      font: 14px/1.65 system-ui;
+      color: #183b37;
+    }
+    input:not([type="checkbox"]),
+    button {
+      display: block;
+      width: 100%;
+      padding: 8px;
+      box-sizing: border-box;
+      margin: 6px 0 12px;
+      border: 1px solid #d9e0df;
+      border-radius: 6px;
+    }
+    button {
+      background: #115e59;
+      color: white;
+      cursor: pointer;
+    }
+    p {
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <h2>保存当前企业</h2>
+  <p id="site"></p>
+  <form>
+    <label>企业名<input required name="company" maxlength="255" /></label>
+    <label>地址<input required name="address" maxlength="500" /></label>
+    <label>主营品类<input name="category" maxlength="120" /></label>
+    <label
+      ><input type="checkbox" required /> 已获许可，核对后仅保存到本地</label
+    >
+    <button disabled>保存 CSV</button>
+  </form>
+  <script src="popup.js"></script>
+</html>

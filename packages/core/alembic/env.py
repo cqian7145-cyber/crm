@@ -5,20 +5,20 @@ from __future__ import annotations
 import os
 from logging.config import fileConfig
 
+import b2b_core.models  # noqa: F401 - register all ORM models on Base.metadata
 from alembic import context
-from sqlalchemy import engine_from_config, pool
-
+from b2b_core.buyer_schema_v1 import tables
 from b2b_core.config import get_settings
 from b2b_core.database import Base
-import b2b_core.models  # noqa: F401 - register all ORM models on Base.metadata
+from sqlalchemy import engine_from_config, pool
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-from b2b_core.buyer_schema_v1 import tables
-tables(Base.metadata)
+if "buyer_account" not in Base.metadata.tables:
+    tables(Base.metadata)
 
 target_metadata = Base.metadata
 

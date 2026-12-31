@@ -101,10 +101,37 @@ def identity(market, row, source):
     )
 
 
+CATEGORY_ALIASES = {
+    "SG": {
+        "nail lamp": {"美甲灯", "uv nail lamp", "nail lamp"},
+        "nail tools": {"美甲工具", "nail tools"},
+    },
+    "MY": {
+        "nail lamp": {"美甲灯", "lampu kuku", "nail lamp"},
+        "nail tools": {"美甲工具", "alat kuku", "nail tools"},
+    },
+    "HK": {
+        "hair dryer": {"風筒", "吹風機", "hair dryer"},
+        "hair brush": {"髮梳", "hair brush"},
+    },
+}
+
+
+def category(market, name):
+    term = norm(name)
+    return next(
+        (key for key, values in CATEGORY_ALIASES[market].items() if term in values),
+        term,
+    )
+
+
 def assess(p, row):
     qty = row["need"]
     points = {
-        "品类": 30 if norm(p["category"]) in norm(row["category"]).split("|") else 0,
+        "品类": 30
+        if category(row["market"], p["category"])
+        in {category(row["market"], label) for label in row["category"].split("|")}
+        else 0,
         "角色": {
             "importer": 25,
             "distributor": 25,
@@ -180,6 +207,13 @@ def legacy(s, b):
 
 
 def parse(s, b):
+    if b.exportable:
+        s.admin()
+    require(
+        r"\u0000" not in b.model_dump_json(),
+        "输入包含无效字符",
+        422,
+    )
     require(b.cost <= b.budget, "超出本批预算")
     require(b.product.capacity >= b.product.moq, "供货量低于起订量")
     if b.market == "HK" or b.kind == "trade":

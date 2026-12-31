@@ -489,6 +489,12 @@ export default function LeadStudioWorkbenchPage() {
         )}
       </div>
 
+      <Link href={activeTask && !activeTask.is_demo ? "/buyers?task=" + activeTask.id : "/buyers"}
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">
+        <span><strong>买家工作台</strong>　授权名录导入 · 证据复核 · 样品与报价</span>
+        <span>{activeTask && !activeTask.is_demo ? "核对并导入任务" : "查看今日待办"} →</span>
+      </Link>
+
       {/* 1. Core Create Acquisition Task Card (with 6 Real Unified Sources) */}
       <Card className="p-5">
         <form onSubmit={handleStartTask} className="space-y-4">

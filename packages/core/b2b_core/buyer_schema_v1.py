@@ -36,28 +36,28 @@ def tables(metadata):
             **kw,
         )
 
-    return dict(
-        account=table(
+    return {
+        "account": table(
             "account",
             key("identity"),
             sa.Column("owner", sa.String(80)),
             unique=("identity",),
         ),
-        source=table("source"),
-        task=table("task", key("source"), link("source")),
-        evidence=child("evidence", key("source"), link("source")),
-        location=child("location"),
-        contact=child("contact"),
-        match=child("match", key("task"), link("task"), unique=("task", "account")),
-        opportunity=child("opportunity", unique=("account",)),
-        activity=child("activity"),
-        quote=child(
+        "source": table("source"),
+        "task": table("task", key("source"), link("source")),
+        "evidence": child("evidence", key("source"), link("source")),
+        "location": child("location"),
+        "contact": child("contact"),
+        "match": child("match", key("task"), link("task"), unique=("task", "account")),
+        "opportunity": child("opportunity", unique=("account",)),
+        "activity": child("activity"),
+        "quote": child(
             "quote",
             sa.Column("version", sa.Integer, nullable=False),
             unique=("account", "version"),
         ),
-        watch=table("watch", key("member")),
-        alert=child("alert", key("watch"), link("watch")),
-        ledger=table("ledger"),
-        suppression=table("suppression"),
-    )
+        "watch": table("watch", key("member")),
+        "alert": child("alert", key("watch"), link("watch")),
+        "ledger": table("ledger"),
+        "suppression": table("suppression"),
+    }

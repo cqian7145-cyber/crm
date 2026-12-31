@@ -127,6 +127,16 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       EMAIL_VERIFIER_URL: ${EMAIL_VERIFIER_URL:-http://email-verifier:8081}
       ENRICHER_URL: http://enricher:8001
+      BUYER_MEMBERS: ${BUYER_MEMBERS:-}
+      BUYER_PLANS: ${BUYER_PLANS:-}
+      BUYER_LEGACY_WORKSPACE: ${BUYER_LEGACY_WORKSPACE:-}
+      BUYER_EXPANSION: ${BUYER_EXPANSION:-}
+      BUYER_FOLLOWUPS: ${BUYER_FOLLOWUPS:-0}
+      BUYER_AI_URL: ${BUYER_AI_URL:-}
+      BUYER_AI_KEY: ${BUYER_AI_KEY:-}
+      BUYER_AI_MODEL: ${BUYER_AI_MODEL:-}
+      BUYER_DOCUSEAL_URL: ${BUYER_DOCUSEAL_URL:-}
+      BUYER_DOCUSEAL_KEY: ${BUYER_DOCUSEAL_KEY:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       TYPEBOT_WEBHOOK_SECRET: ${TYPEBOT_WEBHOOK_SECRET:-change_me_typebot_secret}
       TYPEBOT_SURVEY_BASE_URL: ${TYPEBOT_SURVEY_BASE_URL:-https://survey.example.com/b2b-needs}
@@ -167,6 +177,8 @@ services:
   web:
     build:
       context: ./apps/web
+      args:
+        API_INTERNAL_URL: http://api:8000
       dockerfile: Dockerfile
     container_name: b2b-crm-web
     profiles: ["full"]

@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Buyer Studio · 授权资料保存",
+  "description": "仅在手动打开时读取当前页标题和网址，核实许可后保存单条 CSV。",
+  "version": "1.0.0",
+  "permissions": ["activeTab"],
+  "action": { "default_popup": "popup.html" }
+}
