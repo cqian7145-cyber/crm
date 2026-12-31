@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Building2,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   ExternalLink,
@@ -66,9 +68,11 @@ export function LeadDetailDrawer({
     null
   );
   const [esignOpen, setEsignOpen] = useState(false);
+  const [esignSectionOpen, setEsignSectionOpen] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
+    setEsignSectionOpen(false);
   }, [initialTab, lead?.id]);
 
   const hydrateLead = useCallback(async (target: Lead) => {
@@ -96,8 +100,15 @@ export function LeadDetailDrawer({
     }
   }, []);
 
+  const lastHydratedIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (lead) {
+    if (!lead) {
+      lastHydratedIdRef.current = null;
+      return;
+    }
+    if (lastHydratedIdRef.current !== lead.id) {
+      lastHydratedIdRef.current = lead.id;
       hydrateLead(lead);
     }
   }, [lead, hydrateLead]);
@@ -831,99 +842,140 @@ export function LeadDetailDrawer({
           )}
 
           {/* TAB 3: 跟进与历史 */}
-          {tab === "history" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-zinc-900">邮件记录、客户回复与进阶业务操作</h3>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEsignOpen(true)}
-                >
-                  <FileSignature className="h-3.5 w-3.5" />
-                  发起样品协议 / PI 签单
-                </Button>
-              </div>
+          {tab === "history" && (() => {
+            const isHighIntentForEsign =
+              ["REPLIED", "SURVEYED", "MEETING_BOOKED", "SAMPLE_CONFIRMED", "DEAL_WON"].includes(
+                currentLead.status
+              ) || currentLead.intent_level === "HIGH_INTENT";
 
-              {loadingHistory ? (
-                <div className="text-xs text-zinc-400 py-6 text-center">加载历史记录中...</div>
-              ) : (
-                <>
-                  <Card className="p-4 space-y-2">
-                    <div className="text-xs font-medium text-zinc-800">
-                      发信记录（{history?.email_logs.length || 0}）
-                    </div>
-                    {!history || history.email_logs.length === 0 ? (
-                      <p className="text-[11px] text-zinc-400">暂无发信队列或已发送记录。</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {history.email_logs.map((log) => (
-                          <div key={log.id} className="rounded border border-zinc-200 p-2.5 text-xs">
-                            <div className="flex items-center justify-between">
-                              <span className="font-medium text-zinc-900">{log.subject}</span>
-                              <Badge variant={log.status === "SENT" ? "success" : "info"}>
-                                {log.status}
-                              </Badge>
-                            </div>
-                            <div className="text-[10px] text-zinc-500 mt-0.5">
-                              收件人：{log.recipient_email} · 排期：{new Date(log.scheduled_at).toLocaleString()}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </Card>
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-zinc-900">邮件跟进记录与客户回复历史</h3>
+                  <Badge variant={isHighIntentForEsign ? "success" : "neutral"}>
+                    当前阶段：{currentLead.status}
+                  </Badge>
+                </div>
 
-                  <Card className="p-4 space-y-2">
-                    <div className="text-xs font-medium text-zinc-800">
-                      客户回信摘要（{history?.replies.length || 0}）
-                    </div>
-                    {!history || history.replies.length === 0 ? (
-                      <p className="text-[11px] text-zinc-400">暂无客户回复记录。</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {history.replies.map((r) => (
-                          <div key={r.id} className="rounded border border-zinc-200 p-2.5 text-xs space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="font-medium text-zinc-900">{r.subject}</span>
-                              <Badge variant={r.ai_category === "INTERESTED" ? "success" : "neutral"}>
-                                {r.ai_category}
-                              </Badge>
-                            </div>
-                            {r.ai_summary && <p className="text-[11px] text-zinc-600">{r.ai_summary}</p>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </Card>
-
-                  {history && history.esign_documents.length > 0 && (
+                {loadingHistory ? (
+                  <div className="text-xs text-zinc-400 py-6 text-center">加载历史记录中...</div>
+                ) : (
+                  <>
                     <Card className="p-4 space-y-2">
                       <div className="text-xs font-medium text-zinc-800">
-                        电子签署与 PI 单据（{history.esign_documents.length}）
+                        发信记录（{history?.email_logs.length || 0}）
                       </div>
-                      <div className="space-y-2">
-                        {history.esign_documents.map((doc) => (
-                          <div key={doc.id} className="flex items-center justify-between rounded border border-zinc-200 p-2.5 text-xs">
-                            <div>
-                              <div className="font-medium text-zinc-900">
-                                {doc.document_number} · {doc.currency} {doc.total_amount.toFixed(2)}
+                      {!history || history.email_logs.length === 0 ? (
+                        <p className="text-[11px] text-zinc-400">暂无发信队列或已发送记录。</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {history.email_logs.map((log) => (
+                            <div key={log.id} className="rounded border border-zinc-200 p-2.5 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="font-medium text-zinc-900">{log.subject}</span>
+                                <Badge variant={log.status === "SENT" ? "success" : "info"}>
+                                  {log.status}
+                                </Badge>
                               </div>
-                              <div className="text-[10px] text-zinc-500">{doc.doc_type}</div>
+                              <div className="text-[10px] text-zinc-500 mt-0.5">
+                                收件人：{log.recipient_email} · 排期：{new Date(log.scheduled_at).toLocaleString()}
+                              </div>
                             </div>
-                            <Badge variant={doc.status === "COMPLETED" ? "success" : "info"}>
-                              {doc.status}
-                            </Badge>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </Card>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+
+                    <Card className="p-4 space-y-2">
+                      <div className="text-xs font-medium text-zinc-800">
+                        客户回信摘要（{history?.replies.length || 0}）
+                      </div>
+                      {!history || history.replies.length === 0 ? (
+                        <p className="text-[11px] text-zinc-400">暂无客户回复记录。</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {history.replies.map((r) => (
+                            <div key={r.id} className="rounded border border-zinc-200 p-2.5 text-xs space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-medium text-zinc-900">{r.subject}</span>
+                                <Badge variant={r.ai_category === "INTERESTED" ? "success" : "neutral"}>
+                                  {r.ai_category}
+                                </Badge>
+                              </div>
+                              {r.ai_summary && <p className="text-[11px] text-zinc-600">{r.ai_summary}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </Card>
+
+                    {history && history.esign_documents.length > 0 && (
+                      <Card className="p-4 space-y-2">
+                        <div className="text-xs font-medium text-zinc-800">
+                          电子签署与 PI 单据（{history.esign_documents.length}）
+                        </div>
+                        <div className="space-y-2">
+                          {history.esign_documents.map((doc) => (
+                            <div key={doc.id} className="flex items-center justify-between rounded border border-zinc-200 p-2.5 text-xs">
+                              <div>
+                                <div className="font-medium text-zinc-900">
+                                  {doc.document_number} · {doc.currency} {doc.total_amount.toFixed(2)}
+                                </div>
+                                <div className="text-[10px] text-zinc-500">{doc.doc_type}</div>
+                              </div>
+                              <Badge variant={doc.status === "COMPLETED" ? "success" : "info"}>
+                                {doc.status}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </Card>
+                    )}
+
+                    {/* P2 E-Sign Relegated: optional collapsed disclosure ONLY for high-intent leads */}
+                    {isHighIntentForEsign && (
+                      <Card className="p-3.5 border-dashed border-zinc-300 bg-zinc-50/70">
+                        <button
+                          type="button"
+                          onClick={() => setEsignSectionOpen((prev) => !prev)}
+                          className="w-full flex items-center justify-between text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            {esignSectionOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                            )}
+                            <FileSignature className="h-3.5 w-3.5 text-zinc-600" />
+                            <span className="text-xs font-medium text-zinc-800">
+                              进阶签单操作：发起样品协议 / PI 电子签单（可选）
+                            </span>
+                          </div>
+                          <Badge variant="info">高意向可用</Badge>
+                        </button>
+                        {esignSectionOpen && (
+                          <div className="mt-3 pt-3 border-t border-zinc-200 flex items-center justify-between gap-3">
+                            <p className="text-[11px] text-zinc-500 leading-relaxed">
+                              该客户已进入回复或需求调研阶段，可按需生成样品确认单或正式 PI 供在线签署。
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setEsignOpen(true)}
+                            >
+                              <FileSignature className="h-3.5 w-3.5" />
+                              发起签单
+                            </Button>
+                          </div>
+                        )}
+                      </Card>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

@@ -9,6 +9,7 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  RotateCcw,
   Upload,
 } from "lucide-react";
 import {
@@ -22,21 +23,38 @@ import { summarizeLeadContactStatus } from "@/lib/studio";
 import { LeadDetailDrawer, type LeadDrawerTab } from "@/components/LeadDetailDrawer";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 
+function taskStatusBadge(status: AcquisitionTask["status"]) {
+  switch (status) {
+    case "COMPLETED":
+      return <Badge variant="success">已完成</Badge>;
+    case "PARTIAL_FAILED":
+      return <Badge variant="warning">部分失败</Badge>;
+    case "CANCELLED":
+      return <Badge variant="neutral">已取消</Badge>;
+    case "FAILED":
+      return <Badge variant="danger">失败</Badge>;
+    default:
+      return <Badge variant="info">执行中</Badge>;
+  }
+}
+
 export default function DiscoverPage() {
   const [tasks, setTasks] = useState<AcquisitionTask[]>([]);
   const [selectedTask, setSelectedTask] = useState<AcquisitionTaskDetail | null>(null);
   const [filterMode, setFilterMode] = useState<"all" | "live" | "demo">("all");
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
 
   const [drawerLead, setDrawerLead] = useState<Lead | null>(null);
   const [drawerTab, setDrawerTab] = useState<LeadDrawerTab>("research");
 
-  // Collapsible advanced CSV import & Intent Radar
-  const [csvOpen, setCsvOpen] = useState(false);
+  // Top-right secondary collapsible CSV import
+  const [csvPopoverOpen, setCsvPopoverOpen] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // Secondary Intent Radar accordion
   const [radarOpen, setRadarOpen] = useState(false);
   const [signals, setSignals] = useState<IntentSignalItem[]>([]);
   const [scanningRadar, setScanningRadar] = useState(false);
@@ -78,6 +96,15 @@ export default function DiscoverPage() {
   }, [loadTasks]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("section") === "radar") {
+        setRadarOpen(true);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     if (radarOpen) {
       api.getIntentSignals().then(setSignals).catch(() => {});
     }
@@ -93,11 +120,26 @@ export default function DiscoverPage() {
       setNotice(
         `手动导入完成：共读取 ${summary.total_rows} 行，成功入库 ${summary.imported} 家企业，跳过重复 ${summary.skipped_duplicates} 家。`
       );
+      setCsvPopoverOpen(false);
     } catch (err) {
       setNotice(`导入失败：${err instanceof Error ? err.message : "未知错误"}`);
     } finally {
       setImportingCsv(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function handleRetryTask(taskId: string) {
+    setRetrying(true);
+    setNotice(null);
+    try {
+      await api.retryFailedTask(taskId);
+      setNotice("已触发失败/未完成项重试，请稍候刷新查看最新进度。");
+      await loadTaskDetail(taskId);
+    } catch (err) {
+      setNotice(`重试失败：${err instanceof Error ? err.message : "未知错误"}`);
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -133,16 +175,17 @@ export default function DiscoverPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-zinc-900">客户发现与历史任务</h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            回顾每次获客任务产出、按任务切换客户列表，并收敛手动导入 CSV 与意图雷达为可选入口
+            回看全部多源获客任务卡片、透明漏斗统计与单次任务企业产出
           </p>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5 text-xs">
             {(
               [
                 { id: "all", label: "全部任务" },
-                { id: "live", label: "仅真实任务" },
-                { id: "demo", label: "仅演示任务" },
+                { id: "live", label: "仅真实" },
+                { id: "demo", label: "仅演示" },
               ] as const
             ).map((opt) => (
               <button
@@ -159,6 +202,53 @@ export default function DiscoverPage() {
               </button>
             ))}
           </div>
+
+          {/* Secondary collapsible CSV Import button in top-right */}
+          <div className="relative">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCsvPopoverOpen((v) => !v)}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              手动导入 CSV
+            </Button>
+            {csvPopoverOpen && (
+              <div className="absolute right-0 mt-1.5 w-72 rounded-lg border border-zinc-200 bg-white p-3.5 shadow-lg z-20 space-y-2.5">
+                <div className="text-xs font-semibold text-zinc-900">迁移历史名单（次级入口）</div>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  支持标准 Gosom CSV，自动按域名与电话去重后写入「客户资产库」。
+                </p>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={handleCsvUpload}
+                  className="hidden"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCsvPopoverOpen(false)}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={importingCsv}
+                  >
+                    {importingCsv ? "导入中..." : "选择 CSV 文件"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <Link href="/">
             <Button size="sm">
               <Plus className="h-3.5 w-3.5" />
@@ -174,7 +264,7 @@ export default function DiscoverPage() {
         </div>
       )}
 
-      {/* Main Split: Left Task History, Right Task Output Leads */}
+      {/* Main Split: Left Historical Task Cards, Right Funnel + Output Leads */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-4 overflow-hidden">
           <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50/60 flex items-center justify-between">
@@ -201,7 +291,7 @@ export default function DiscoverPage() {
               </Link>
             </div>
           ) : (
-            <div className="divide-y divide-zinc-100 max-h-[520px] overflow-y-auto">
+            <div className="divide-y divide-zinc-100 max-h-[560px] overflow-y-auto">
               {tasks.map((t) => {
                 const active = selectedTask?.id === t.id;
                 return (
@@ -209,7 +299,7 @@ export default function DiscoverPage() {
                     key={t.id}
                     type="button"
                     onClick={() => loadTaskDetail(t.id)}
-                    className={`w-full text-left p-3.5 transition-colors ${
+                    className={`w-full text-left p-3.5 transition-colors space-y-1.5 ${
                       active ? "bg-zinc-900 text-white" : "hover:bg-zinc-50 text-zinc-900"
                     }`}
                   >
@@ -217,25 +307,28 @@ export default function DiscoverPage() {
                       <span className="text-xs font-semibold truncate">
                         {t.country_market} · {t.target_industry}
                       </span>
-                      <Badge variant={t.is_demo ? "warning" : "success"}>
-                        {t.is_demo ? "演示" : "真实"}
-                      </Badge>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Badge variant={t.is_demo ? "warning" : "success"}>
+                          {t.is_demo ? "演示" : "真实"}
+                        </Badge>
+                        {taskStatusBadge(t.status)}
+                      </div>
                     </div>
                     <div
-                      className={`text-[11px] mt-1 truncate ${
+                      className={`text-[11px] truncate ${
                         active ? "text-zinc-300" : "text-zinc-500"
                       }`}
                     >
                       产品：{t.my_product}
                     </div>
                     <div
-                      className={`flex items-center gap-3 mt-1.5 text-[10px] ${
-                        active ? "text-zinc-300" : "text-zinc-400"
+                      className={`grid grid-cols-4 gap-1 text-[10px] pt-0.5 tabular-nums ${
+                        active ? "text-zinc-300" : "text-zinc-500"
                       }`}
                     >
-                      <span>发现 {t.discovered_count}</span>
-                      <span>研究 {t.researched_count}</span>
-                      <span>高匹配 {t.qualified_count}</span>
+                      <span>入库 {t.discovered_count}</span>
+                      <span>去重 {t.deduped_count || 0}</span>
+                      <span>有效 {t.verified_valid_count || 0}</span>
                       <span>方案 {t.plans_generated_count}</span>
                     </div>
                   </button>
@@ -245,28 +338,79 @@ export default function DiscoverPage() {
           )}
         </Card>
 
-        <Card className="lg:col-span-8 overflow-hidden">
+        <Card className="lg:col-span-8 overflow-hidden flex flex-col">
           <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50/60 flex items-center justify-between flex-wrap gap-2">
             <div>
-              <div className="text-xs font-semibold text-zinc-900">
-                {selectedTask
-                  ? `${selectedTask.country_market} · ${selectedTask.target_industry}（${selectedTask.leads.length} 家企业）`
-                  : "单次任务产出"}
+              <div className="text-xs font-semibold text-zinc-900 flex items-center gap-2">
+                <span>
+                  {selectedTask
+                    ? `${selectedTask.country_market} · ${selectedTask.target_industry}（${selectedTask.leads.length} 家企业）`
+                    : "单次任务产出"}
+                </span>
+                {selectedTask && taskStatusBadge(selectedTask.status)}
               </div>
               {selectedTask && (
-                <div className="text-[11px] text-zinc-500">
-                  锚定产品：{selectedTask.my_product} · {selectedTask.current_step}
+                <div className="text-[11px] text-zinc-500 mt-0.5">
+                  锚定产品：{selectedTask.my_product} · 数据源：
+                  {(selectedTask.sources_json || []).join(" / ") || "google_maps"}
                 </div>
               )}
             </div>
+            {selectedTask &&
+              (selectedTask.failed_count > 0 ||
+                selectedTask.status === "PARTIAL_FAILED" ||
+                selectedTask.status === "CANCELLED") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleRetryTask(selectedTask.id)}
+                  disabled={retrying}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {retrying ? "重试中..." : "重试失败项"}
+                </Button>
+              )}
           </div>
+
+          {/* Per-Task Transparent Funnel Telemetry */}
+          {selectedTask && (
+            <div className="px-4 py-2.5 border-b border-zinc-200 bg-zinc-50/40 flex items-center flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-700">
+              <span className="font-medium text-zinc-900">漏斗回看：</span>
+              <span>
+                发现 <strong>{selectedTask.discovered_count + (selectedTask.deduped_count || 0)}</strong>
+              </span>
+              <span className="text-zinc-300">→</span>
+              <span>
+                去重 <strong>{selectedTask.deduped_count || 0}</strong>
+              </span>
+              <span className="text-zinc-300">→</span>
+              <span>
+                提取联系方式 <strong>{selectedTask.contacts_extracted_count || 0}</strong>
+              </span>
+              <span className="text-zinc-300">→</span>
+              <span>
+                有效邮箱 <strong className="text-emerald-700">{selectedTask.verified_valid_count || 0}</strong>
+                （拦截风险/无效{" "}
+                <strong className="text-amber-700">{selectedTask.risky_or_invalid_count || 0}</strong>）
+              </span>
+              <span className="text-zinc-300">→</span>
+              <span>
+                高匹配 <strong className="text-sky-700">{selectedTask.qualified_count}</strong>
+              </span>
+              <span className="text-zinc-300">→</span>
+              <span>
+                方案 <strong>{selectedTask.plans_generated_count}</strong>
+              </span>
+            </div>
+          )}
 
           {!selectedTask || selectedTask.leads.length === 0 ? (
             <div className="p-10 text-center text-xs text-zinc-400">
-              请在左侧选择一条获客任务查看产出企业。
+              请在左侧选择一条获客任务查看产出企业与漏斗统计。
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+            <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-zinc-200 bg-zinc-50/40 text-[11px] font-medium text-zinc-500">
@@ -274,6 +418,7 @@ export default function DiscoverPage() {
                     <th className="py-2 px-2.5">匹配度</th>
                     <th className="py-2 px-2.5">客户类型</th>
                     <th className="py-2 px-2.5">联系方式</th>
+                    <th className="py-2 px-2.5">信息来源</th>
                     <th className="py-2 px-3.5 text-right">操作</th>
                   </tr>
                 </thead>
@@ -292,7 +437,7 @@ export default function DiscoverPage() {
                         <td className="py-2.5 px-3.5">
                           <div className="font-medium text-zinc-900">{lead.company_name}</div>
                           <div className="text-[10px] text-zinc-500">
-                            {lead.source_detail || lead.country || "-"}
+                            {[lead.city, lead.country].filter(Boolean).join(", ") || "-"}
                           </div>
                         </td>
                         <td className="py-2.5 px-2.5">
@@ -309,6 +454,11 @@ export default function DiscoverPage() {
                         </td>
                         <td className="py-2.5 px-2.5">
                           <Badge variant={cs.variant}>{cs.label}</Badge>
+                        </td>
+                        <td className="py-2.5 px-2.5">
+                          <span className="inline-block rounded bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-700 max-w-[140px] truncate">
+                            {lead.source_detail || lead.source_channel || "-"}
+                          </span>
                         </td>
                         <td
                           className="py-2.5 px-3.5 text-right"
@@ -336,49 +486,7 @@ export default function DiscoverPage() {
         </Card>
       </div>
 
-      {/* Collapsible Advanced Entry 1: Manual CSV Import */}
-      <Card className="overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setCsvOpen((v) => !v)}
-          className="w-full px-4 py-3 flex items-center justify-between text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-        >
-          <span className="flex items-center gap-2">
-            {csvOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            <Upload className="h-3.5 w-3.5 text-zinc-500" />
-            <span>高级入口：手动导入外部 / Gosom CSV 企业名单（默认折叠）</span>
-          </span>
-          <span className="text-[11px] text-zinc-400">已有外部表格时可选使用</span>
-        </button>
-        {csvOpen && (
-          <div className="px-4 pb-4 pt-1 border-t border-zinc-100 flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-xs text-zinc-500">
-              支持标准 Gosom Google Maps 导出 CSV（自动按域名与电话去重，解析时区后写入「客户资产库」）。
-            </p>
-            <div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleCsvUpload}
-                className="hidden"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fileRef.current?.click()}
-                disabled={importingCsv}
-              >
-                <Upload className="h-3.5 w-3.5" />
-                {importingCsv ? "正在导入..." : "选择 CSV 文件导入"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      {/* Collapsible Advanced Entry 2: Intent Radar */}
+      {/* Collapsible Secondary Intent Radar */}
       <Card className="overflow-hidden">
         <button
           type="button"
@@ -388,9 +496,9 @@ export default function DiscoverPage() {
           <span className="flex items-center gap-2">
             {radarOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             <Radar className="h-3.5 w-3.5 text-zinc-500" />
-            <span>意图信号雷达（Reddit / 行业论坛求购监测）</span>
+            <span>意图信号雷达库（采购需求帖原始记录）</span>
           </span>
-          <span className="text-[11px] text-zinc-400">可选被动获客补充源</span>
+          <span className="text-[11px] text-zinc-400">可单独扫描或直接勾选「采购需求帖」入任务</span>
         </button>
         {radarOpen && (
           <div className="p-4 border-t border-zinc-100 space-y-3">
@@ -452,10 +560,7 @@ export default function DiscoverPage() {
         onLeadUpdated={(updated) => {
           setDrawerLead(updated);
           if (selectedTask) {
-            setSelectedTask({
-              ...selectedTask,
-              leads: selectedTask.leads.map((l) => (l.id === updated.id ? updated : l)),
-            });
+            loadTaskDetail(selectedTask.id);
           }
         }}
       />

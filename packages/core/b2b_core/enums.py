@@ -214,7 +214,9 @@ class ESignDocumentStatus(StrEnum):
 
 class RuntimeMode(StrEnum):
     DEMO = "DEMO"
-    LIVE = "LIVE"
+    LIVE_DISCOVERY = "LIVE_DISCOVERY"
+    LIVE_FULL = "LIVE_FULL"
+    LIVE = "LIVE"  # Backward-compatible alias for LIVE_FULL
 
 
 class LLMProvider(StrEnum):
@@ -235,11 +237,29 @@ class AcquisitionTaskStatus(StrEnum):
     RESEARCHING = "RESEARCHING"
     GENERATING_PLANS = "GENERATING_PLANS"
     COMPLETED = "COMPLETED"
+    PARTIAL_FAILED = "PARTIAL_FAILED"
+    CANCELLED = "CANCELLED"
     FAILED = "FAILED"
+
+
+class LeadResearchStatus(StrEnum):
+    PENDING = "PENDING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class DiscoverySourceChannel(StrEnum):
+    GOOGLE_MAPS = "google_maps"
+    COMPANY_WEBSITE = "company_website"
+    YELLOW_PAGES = "yellow_pages"
+    INDUSTRY_ASSOCIATION = "industry_association"
+    TRADE_SHOW = "trade_show"
+    BUYER_INTENT = "buyer_intent"
 
 
 class OutreachPlanStatus(StrEnum):
     DRAFT = "DRAFT"
     REVIEWED = "REVIEWED"
     QUEUED_OR_SENT = "QUEUED_OR_SENT"
+    SKIPPED = "SKIPPED"
 

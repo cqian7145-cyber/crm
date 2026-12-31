@@ -1,25 +1,37 @@
-"""End-to-end acquisition task orchestration router (POST /api/tasks, progress tracking, batch research & plans)."""
+"""Async acquisition task orchestration router:
+- POST /api/tasks (non-blocking creation + Redis/background Semaphore(5) execution)
+- GET  /api/tasks & GET /api/tasks/{task_id}
+- GET  /api/tasks/{task_id}/events (Server-Sent Events real-time funnel stream)
+- POST /api/tasks/{task_id}/cancel (safe cooperative cancellation)
+- POST /api/tasks/{task_id}/retry-failed (retry ONLY failed/pending leads)
+- POST /api/tasks/{task_id}/research & POST /api/tasks/{task_id}/generate-plans
+"""
 
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import logging
 import uuid
+from typing import AsyncGenerator
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
 from b2b_core.database import SessionLocal, get_db
 from b2b_core.enums import AcquisitionTaskStatus
 from b2b_core.models import AcquisitionTask, Lead
-from b2b_core.system_settings import get_or_create_system_settings
-from api.discovery import (
-    DiscoveryProviderError,
-    get_discovery_provider,
-    persist_discovered_businesses,
+from b2b_core.queues import (
+    get_redis_client,
+    publish_task_event,
+    set_task_cancel_flag,
+    task_event_channel,
 )
+from b2b_core.system_settings import get_or_create_system_settings
+from api.discovery import normalize_selected_sources
 from api.outreach_planner import (
     generate_outreach_plan_for_lead,
     refresh_task_counters,
@@ -31,165 +43,29 @@ from api.schemas import (
     AcquisitionTaskOut,
     LeadOut,
 )
+from api.task_orchestrator import (
+    TERMINAL_TASK_STATUSES,
+    default_stage_status,
+    launch_acquisition_task_background,
+    launch_retry_failed_background,
+    retry_failed_leads_async,
+    run_acquisition_task_async,
+    serialize_task_event,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 
-def _execute_task_pipeline(
-    db: Session,
-    task_id: uuid.UUID,
-    *,
-    auto_research: bool,
-    auto_generate_plans: bool,
-) -> AcquisitionTask:
-    task = db.get(AcquisitionTask, task_id)
-    if task is None:
-        raise ValueError(f"AcquisitionTask {task_id} not found")
-
-    try:
-        task.status = AcquisitionTaskStatus.DISCOVERING.value
-        task.current_step = f"正在从目标市场「{task.country_market}」发现潜在企业..."
-        task.error_message = None
-        db.commit()
-
-        provider, is_demo = get_discovery_provider(db)
-        task.is_demo = is_demo
-        businesses = provider.discover(
-            country_market=task.country_market,
-            target_industry=task.target_industry,
-            my_product=task.my_product,
-            target_count=task.target_count,
-        )
-        leads, skipped_dupes = persist_discovered_businesses(
-            db,
-            task=task,
-            businesses=businesses,
-            is_demo=is_demo,
-        )
-        task.current_step = (
-            f"已发现并去重入库 {len(leads)} 家企业"
-            + (f"（跳过重复 {skipped_dupes} 家）" if skipped_dupes else "")
-        )
-        db.commit()
-
-        if auto_research and leads:
-            task.status = AcquisitionTaskStatus.RESEARCHING.value
-            task.current_step = f"正在分析官网、验证邮箱并计算采购匹配度（0/{len(leads)}）..."
-            db.commit()
-
-            for idx, lead in enumerate(leads, start=1):
-                try:
-                    asyncio.run(
-                        research_lead_for_studio(
-                            db,
-                            lead,
-                            my_product=task.my_product,
-                            target_industry=task.target_industry,
-                        )
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Research failed for lead %s in task %s: %s", lead.id, task.id, exc)
-                    db.rollback()
-                    task = db.get(AcquisitionTask, task_id) or task
-                task.current_step = f"已完成官网分析与验邮评分（{idx}/{len(leads)}）"
-                db.commit()
-            refresh_task_counters(db, task.id)
-
-        if auto_generate_plans and leads:
-            task = db.get(AcquisitionTask, task_id) or task
-            task.status = AcquisitionTaskStatus.GENERATING_PLANS.value
-            # Generate plans for top qualified leads (or up to 10 in auto mode to keep response snappy)
-            task_leads = (
-                db.execute(
-                    select(Lead)
-                    .options(selectinload(Lead.ai_enrichment))
-                    .where(Lead.task_id == task.id)
-                    .order_by(Lead.icp_score.desc().nullslast())
-                )
-                .scalars()
-                .all()
-            )
-            targets = [
-                l for l in task_leads if (l.icp_score is None or l.icp_score >= 65)
-            ][: min(len(task_leads), 10)]
-            task.current_step = f"正在为 {len(targets)} 家高匹配企业生成个性化开发方案..."
-            db.commit()
-
-            for idx, lead in enumerate(targets, start=1):
-                try:
-                    generate_outreach_plan_for_lead(db, lead, my_product=task.my_product)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Outreach plan failed for lead %s: %s", lead.id, exc)
-                    db.rollback()
-                    task = db.get(AcquisitionTask, task_id) or task
-                task.current_step = f"已生成开发方案（{idx}/{len(targets)}）"
-                db.commit()
-            refresh_task_counters(db, task.id)
-
-        task = db.get(AcquisitionTask, task_id) or task
-        task.status = AcquisitionTaskStatus.COMPLETED.value
-        task.completed_at = dt.datetime.now(dt.timezone.utc)
-        task.current_step = (
-            f"任务完成：发现 {task.discovered_count} 家 · 已研究 {task.researched_count} 家 · "
-            f"高匹配 {task.qualified_count} 家 · 方案 {task.plans_generated_count} 份"
-        )
-        db.commit()
-        db.refresh(task)
-        return task
-
-    except DiscoveryProviderError as exc:
-        db.rollback()
-        task = db.get(AcquisitionTask, task_id)
-        if task is not None:
-            task.status = AcquisitionTaskStatus.FAILED.value
-            task.error_message = str(exc)
-            task.current_step = "采集源执行失败"
-            task.completed_at = dt.datetime.now(dt.timezone.utc)
-            db.commit()
-            db.refresh(task)
-        return task  # type: ignore[return-value]
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Acquisition task %s crashed", task_id)
-        db.rollback()
-        task = db.get(AcquisitionTask, task_id)
-        if task is not None:
-            task.status = AcquisitionTaskStatus.FAILED.value
-            task.error_message = str(exc)
-            task.current_step = "任务执行异常"
-            task.completed_at = dt.datetime.now(dt.timezone.utc)
-            db.commit()
-            db.refresh(task)
-        return task  # type: ignore[return-value]
-
-
-def _run_task_in_background(
-    task_id: uuid.UUID,
-    auto_research: bool,
-    auto_generate_plans: bool,
-) -> None:
-    db = SessionLocal()
-    try:
-        _execute_task_pipeline(
-            db,
-            task_id,
-            auto_research=auto_research,
-            auto_generate_plans=auto_generate_plans,
-        )
-    finally:
-        db.close()
-
-
 @router.post("", response_model=AcquisitionTaskOut, status_code=201)
 def create_acquisition_task(
     payload: AcquisitionTaskCreateIn,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     sys_cfg = get_or_create_system_settings(db)
     is_demo = sys_cfg.runtime_mode == "DEMO"
 
-    sources = [s.strip() for s in (payload.sources or ["google_maps", "website_crawl"]) if s and s.strip()]
+    sources = normalize_selected_sources(payload.sources)
     task = AcquisitionTask(
         is_demo=is_demo,
         country_market=payload.country_market.strip(),
@@ -197,29 +73,34 @@ def create_acquisition_task(
         my_product=payload.my_product.strip(),
         target_count=payload.target_count,
         sources_json=sources,
-        status=AcquisitionTaskStatus.DISCOVERING.value,
-        current_step="任务已创建，正在启动目标企业采集...",
+        status=AcquisitionTaskStatus.PENDING.value,
+        current_step="任务已入队，正在启动异步采集流水线...",
+        stage_status_json=default_stage_status(),
     )
     db.add(task)
-    # Remember default product description for convenience if unset
     if not sys_cfg.default_product_desc:
         sys_cfg.default_product_desc = payload.my_product.strip()
     db.commit()
     db.refresh(task)
 
-    if payload.sync:
-        return _execute_task_pipeline(
-            db,
-            task.id,
-            auto_research=payload.auto_research,
-            auto_generate_plans=payload.auto_generate_plans,
-        )
+    set_task_cancel_flag(str(task.id), cancelled=False)
 
-    background_tasks.add_task(
-        _run_task_in_background,
+    if payload.sync:
+        asyncio.run(
+            run_acquisition_task_async(
+                task.id,
+                auto_research=payload.auto_research,
+                auto_generate_plans=payload.auto_generate_plans,
+            )
+        )
+        db.expire_all()
+        refreshed = db.get(AcquisitionTask, task.id)
+        return refreshed or task
+
+    launch_acquisition_task_background(
         task.id,
-        payload.auto_research,
-        payload.auto_generate_plans,
+        auto_research=payload.auto_research,
+        auto_generate_plans=payload.auto_generate_plans,
     )
     return task
 
@@ -266,6 +147,172 @@ def get_acquisition_task(task_id: uuid.UUID, db: Session = Depends(get_db)):
     return out
 
 
+@router.get("/{task_id}/events")
+async def stream_task_events(task_id: uuid.UUID):
+    """Server-Sent Events (SSE) endpoint streaming live stage status & funnel telemetry."""
+    check_db = SessionLocal()
+    try:
+        initial_task = check_db.get(AcquisitionTask, task_id)
+        if initial_task is None:
+            raise HTTPException(status_code=404, detail="Acquisition task not found")
+        initial_snapshot = serialize_task_event(initial_task)
+    finally:
+        check_db.close()
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        yield f"event: progress\ndata: {json.dumps(initial_snapshot, ensure_ascii=False)}\n\n"
+        if initial_snapshot["terminal"]:
+            yield f"event: done\ndata: {json.dumps(initial_snapshot, ensure_ascii=False)}\n\n"
+            return
+
+        redis_client = None
+        pubsub = None
+        try:
+            redis_client = get_redis_client()
+            pubsub = redis_client.pubsub(ignore_subscribe_messages=True)
+            pubsub.subscribe(task_event_channel(str(task_id)))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("SSE Redis subscribe fallback to DB polling: %s", exc)
+            pubsub = None
+
+        last_payload_str = json.dumps(initial_snapshot, sort_keys=True)
+        elapsed_ticks = 0
+        max_ticks = 300  # ~5 minutes safety ceiling
+
+        try:
+            while elapsed_ticks < max_ticks:
+                elapsed_ticks += 1
+                msg = None
+                if pubsub is not None:
+                    try:
+                        msg = await asyncio.to_thread(pubsub.get_message, timeout=1.0)
+                    except Exception:  # noqa: BLE001
+                        msg = None
+                else:
+                    await asyncio.sleep(1.0)
+
+                if msg and msg.get("data"):
+                    raw_data = str(msg["data"])
+                    yield f"event: progress\ndata: {raw_data}\n\n"
+                    try:
+                        parsed = json.loads(raw_data)
+                        if parsed.get("terminal"):
+                            yield f"event: done\ndata: {raw_data}\n\n"
+                            return
+                    except ValueError:
+                        pass
+                    continue
+
+                # Periodic DB consistency snapshot (also catches updates if Redis event arrived before subscribe)
+                poll_db = SessionLocal()
+                try:
+                    t = poll_db.get(AcquisitionTask, task_id)
+                    if t is None:
+                        return
+                    snap = serialize_task_event(t)
+                finally:
+                    poll_db.close()
+
+                snap_key = json.dumps(snap, sort_keys=True)
+                if snap_key != last_payload_str:
+                    last_payload_str = snap_key
+                    raw = json.dumps(snap, ensure_ascii=False)
+                    yield f"event: progress\ndata: {raw}\n\n"
+                    if snap["terminal"]:
+                        yield f"event: done\ndata: {raw}\n\n"
+                        return
+                elif snap["terminal"]:
+                    raw = json.dumps(snap, ensure_ascii=False)
+                    yield f"event: done\ndata: {raw}\n\n"
+                    return
+                else:
+                    yield ": keepalive\n\n"
+        finally:
+            if pubsub is not None:
+                try:
+                    pubsub.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if redis_client is not None:
+                try:
+                    redis_client.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/{task_id}/cancel", response_model=AcquisitionTaskOut)
+def cancel_acquisition_task(task_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Safely request cancellation of an in-progress acquisition task."""
+    task = db.get(AcquisitionTask, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Acquisition task not found")
+
+    if task.status in TERMINAL_TASK_STATUSES:
+        return task
+
+    task.cancel_requested = True
+    set_task_cancel_flag(str(task_id), cancelled=True)
+
+    # Mark cancelled immediately so UI reflects stop without hanging
+    stages = dict(task.stage_status_json or default_stage_status())
+    for k, v in list(stages.items()):
+        if v in ("pending", "in_progress"):
+            stages[k] = "cancelled"
+    task.stage_status_json = stages
+    task.status = AcquisitionTaskStatus.CANCELLED.value
+    task.completed_at = dt.datetime.now(dt.timezone.utc)
+    task.current_step = "任务已手动取消，已完成企业已保留，可随时点击「重试失败项」继续未完成部分"
+    db.commit()
+    db.refresh(task)
+    publish_task_event(str(task.id), serialize_task_event(task))
+    return task
+
+
+@router.post("/{task_id}/retry-failed", response_model=AcquisitionTaskOut)
+def retry_failed_task_leads(
+    task_id: uuid.UUID,
+    sync: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    """Retry ONLY failed or pending leads in this task without re-running completed leads."""
+    task = db.get(AcquisitionTask, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Acquisition task not found")
+
+    if task.status in (
+        AcquisitionTaskStatus.DISCOVERING.value,
+        AcquisitionTaskStatus.RESEARCHING.value,
+        AcquisitionTaskStatus.GENERATING_PLANS.value,
+    ):
+        raise HTTPException(status_code=409, detail="任务正在执行中，请等待完成或先取消后再重试。")
+
+    if sync:
+        asyncio.run(retry_failed_leads_async(task_id))
+        db.expire_all()
+        refreshed = db.get(AcquisitionTask, task_id)
+        return refreshed or task
+
+    set_task_cancel_flag(str(task_id), cancelled=False)
+    task.cancel_requested = False
+    task.status = AcquisitionTaskStatus.RESEARCHING.value
+    task.current_step = "已启动失败/未完成企业重试（已成功企业自动跳过）..."
+    db.commit()
+    db.refresh(task)
+
+    launch_retry_failed_background(task_id)
+    return task
+
+
 @router.post("/{task_id}/research", response_model=AcquisitionTaskOut)
 async def research_task_leads(
     task_id: uuid.UUID,
@@ -287,7 +334,7 @@ async def research_task_leads(
         .all()
     )
     if only_unresearched:
-        leads = [l for l in leads if l.ai_enrichment is None]
+        leads = [l for l in leads if l.research_status != "COMPLETED"]
 
     task.status = AcquisitionTaskStatus.RESEARCHING.value
     task.current_step = f"正在批量研究 {len(leads)} 家客户..."
@@ -300,6 +347,7 @@ async def research_task_leads(
                 lead,
                 my_product=task.my_product,
                 target_industry=task.target_industry,
+                refresh_parent_task=False,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Task research skipped lead %s: %s", lead.id, exc)
@@ -310,11 +358,16 @@ async def research_task_leads(
 
     refresh_task_counters(db, task.id)
     task = db.get(AcquisitionTask, task_id) or task
-    task.status = AcquisitionTaskStatus.COMPLETED.value
+    task.status = (
+        AcquisitionTaskStatus.PARTIAL_FAILED.value
+        if task.failed_count > 0
+        else AcquisitionTaskStatus.COMPLETED.value
+    )
     task.completed_at = dt.datetime.now(dt.timezone.utc)
     task.current_step = f"批量研究完成：已研究 {task.researched_count} 家 · 高匹配 {task.qualified_count} 家"
     db.commit()
     db.refresh(task)
+    publish_task_event(str(task.id), serialize_task_event(task))
     return task
 
 
@@ -348,9 +401,17 @@ def generate_plans_for_task(
 
     refresh_task_counters(db, task.id)
     task = db.get(AcquisitionTask, task_id) or task
-    task.status = AcquisitionTaskStatus.COMPLETED.value
+    stages = dict(task.stage_status_json or default_stage_status())
+    stages["outreach_plan"] = "done"
+    task.stage_status_json = stages
+    task.status = (
+        AcquisitionTaskStatus.PARTIAL_FAILED.value
+        if task.failed_count > 0
+        else AcquisitionTaskStatus.COMPLETED.value
+    )
     task.completed_at = dt.datetime.now(dt.timezone.utc)
     task.current_step = f"已生成 {task.plans_generated_count} 份开发方案"
     db.commit()
     db.refresh(task)
+    publish_task_event(str(task.id), serialize_task_event(task))
     return task

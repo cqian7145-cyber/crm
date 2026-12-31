@@ -144,6 +144,9 @@ class LeadOut(BaseModel):
     customer_type: str | None = None
     recommended_action: str | None = None
     source_detail: str | None = None
+    research_status: str = "PENDING"
+    research_error: str | None = None
+    source_channel: str | None = None
     created_at: dt.datetime
     updated_at: dt.datetime
     ai_enrichment: AIEnrichmentOut | None = None
@@ -542,9 +545,22 @@ class SystemSettingsOut(BaseModel):
     discovery_provider: str = "serper_places"
     discovery_api_key_masked: str | None = None
     discovery_is_configured: bool = False
+    web_search_api_key_masked: str | None = None
+    web_search_configured: bool = False
     default_product_desc: str | None = None
+    default_country_market: str | None = None
+    default_target_industry: str | None = None
+    company_intro: str | None = None
+    typebot_survey_url: str | None = None
+    webhook_endpoint_url: str = "/api/webhooks/typebot"
+    webhook_secret_masked: str | None = None
+    webhook_secret_configured: bool = False
+    outreach_paused: bool = False
     demo_leads_count: int = 0
     demo_tasks_count: int = 0
+    live_leads_count: int = 0
+    live_tasks_count: int = 0
+    healthy_sending_accounts_count: int = 0
     updated_at: dt.datetime
 
 
@@ -559,11 +575,26 @@ class SystemSettingsUpdateIn(BaseModel):
     discovery_provider: str | None = None
     discovery_api_key: str | None = None
     clear_discovery_api_key: bool = False
+    web_search_api_key: str | None = None
+    clear_web_search_api_key: bool = False
     default_product_desc: str | None = None
+    default_country_market: str | None = None
+    default_target_industry: str | None = None
+    company_intro: str | None = None
+    typebot_survey_url: str | None = None
+    webhook_secret: str | None = None
+    clear_webhook_secret: bool = False
 
 
 class ConnectionTestIn(BaseModel):
-    target: str = Field(default="all", pattern="^(llm|discovery|email_verifier|all)$")
+    target: str = Field(
+        default="all",
+        pattern="^(llm|discovery|web_search|email_verifier|sending_accounts|all)$",
+    )
+
+
+class DnsHealthIn(BaseModel):
+    domain: str = Field(..., min_length=1, max_length=255)
 
 
 class AcquisitionTaskCreateIn(BaseModel):
@@ -571,7 +602,7 @@ class AcquisitionTaskCreateIn(BaseModel):
     target_industry: str = Field(..., min_length=1, max_length=255)
     my_product: str = Field(..., min_length=1, max_length=2000)
     target_count: int = Field(default=20, ge=1, le=200)
-    sources: list[str] = Field(default_factory=lambda: ["google_maps", "website_crawl"])
+    sources: list[str] = Field(default_factory=lambda: ["google_maps", "company_website"])
     auto_research: bool = True
     auto_generate_plans: bool = False
     sync: bool = False
@@ -588,9 +619,16 @@ class AcquisitionTaskOut(BaseModel):
     status: str
     current_step: str
     discovered_count: int
+    deduped_count: int = 0
+    contacts_extracted_count: int = 0
+    verified_valid_count: int = 0
+    risky_or_invalid_count: int = 0
     researched_count: int
     qualified_count: int
     plans_generated_count: int
+    failed_count: int = 0
+    cancel_requested: bool = False
+    stage_status_json: dict[str, str] = {}
     error_message: str | None = None
     created_at: dt.datetime
     completed_at: dt.datetime | None = None

@@ -98,3 +98,79 @@ def reset_circuit_breaker(account_id: uuid.UUID, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(acct)
     return acct
+
+
+@router.post("/{account_id}/test-connection")
+def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Probe SMTP and IMAP login connectivity for a configured sending account."""
+    import imaplib
+    import smtplib
+    import time
+
+    acct = db.get(SendingAccount, account_id)
+    if acct is None:
+        raise HTTPException(status_code=404, detail="Sending account not found")
+
+    # 1. SMTP test
+    t0 = time.perf_counter()
+    smtp_res: dict[str, object]
+    try:
+        if acct.smtp_port == 465 and not acct.smtp_use_tls:
+            with smtplib.SMTP_SSL(acct.smtp_host, acct.smtp_port, timeout=5) as server:
+                server.ehlo()
+                server.login(acct.smtp_username, acct.smtp_password)
+        else:
+            with smtplib.SMTP(acct.smtp_host, acct.smtp_port, timeout=5) as server:
+                server.ehlo()
+                if acct.smtp_use_tls:
+                    server.starttls()
+                    server.ehlo()
+                server.login(acct.smtp_username, acct.smtp_password)
+        smtp_res = {
+            "ok": True,
+            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "message": f"SMTP 登录成功（{acct.smtp_host}:{acct.smtp_port}）",
+        }
+    except Exception as exc:  # noqa: BLE001
+        smtp_res = {
+            "ok": False,
+            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "message": f"SMTP 连接/认证失败（{acct.smtp_host}:{acct.smtp_port}）：{exc}",
+        }
+
+    # 2. IMAP test
+    t1 = time.perf_counter()
+    imap_res: dict[str, object]
+    try:
+        if acct.imap_use_ssl:
+            client = imaplib.IMAP4_SSL(acct.imap_host, acct.imap_port, timeout=5)
+        else:
+            client = imaplib.IMAP4(acct.imap_host, acct.imap_port, timeout=5)
+        try:
+            client.login(acct.imap_username, acct.imap_password)
+            client.logout()
+        except Exception:
+            try:
+                client.close()
+            except Exception:
+                pass
+            raise
+        imap_res = {
+            "ok": True,
+            "latency_ms": int((time.perf_counter() - t1) * 1000),
+            "message": f"IMAP 登录成功（{acct.imap_host}:{acct.imap_port}）",
+        }
+    except Exception as exc:  # noqa: BLE001
+        imap_res = {
+            "ok": False,
+            "latency_ms": int((time.perf_counter() - t1) * 1000),
+            "message": f"IMAP 连接/认证失败（{acct.imap_host}:{acct.imap_port}）：{exc}",
+        }
+
+    return {
+        "account_id": str(acct.id),
+        "email": acct.email,
+        "ok": bool(smtp_res["ok"] and imap_res["ok"]),
+        "smtp": smtp_res,
+        "imap": imap_res,
+    }

@@ -132,6 +132,49 @@ def resolve_discovery_config(db: Session) -> ResolvedDiscoveryConfig:
     )
 
 
+def is_demo_mode(runtime_mode: str | None) -> bool:
+    return (runtime_mode or RuntimeMode.DEMO.value).strip().upper() == RuntimeMode.DEMO.value
+
+
+def is_live_discovery_enabled(runtime_mode: str | None) -> bool:
+    return (runtime_mode or RuntimeMode.DEMO.value).strip().upper() in {
+        RuntimeMode.LIVE_DISCOVERY.value,
+        RuntimeMode.LIVE_FULL.value,
+        RuntimeMode.LIVE.value,
+    }
+
+
+def is_live_sending_enabled(runtime_mode: str | None) -> bool:
+    return (runtime_mode or RuntimeMode.DEMO.value).strip().upper() in {
+        RuntimeMode.LIVE_FULL.value,
+        RuntimeMode.LIVE.value,
+    }
+
+
+def resolve_web_search_api_key(db: Session) -> str:
+    """Resolve Serper Web Search API key (for Yellow Pages / Associations / Trade Shows)."""
+    env_settings = get_settings()
+    row = get_or_create_system_settings(db)
+    dedicated_web_key = (decrypt_secret(getattr(row, "web_search_api_key_enc", None)) or "").strip()
+    if dedicated_web_key:
+        return dedicated_web_key
+    db_key = (decrypt_secret(row.discovery_api_key_enc) or "").strip()
+    env_serper = (os.getenv("SERPER_API_KEY") or env_settings.serper_api_key or "").strip()
+    if row.discovery_provider == DiscoveryProviderType.SERPER_PLACES.value and db_key:
+        return db_key
+    return env_serper
+
+
+def resolve_typebot_survey_url(db: Session) -> str:
+    """Return configured Typebot survey URL from DB settings or environment fallback."""
+    env_settings = get_settings()
+    row = get_or_create_system_settings(db)
+    db_url = (getattr(row, "typebot_survey_url", None) or "").strip()
+    if db_url:
+        return db_url.rstrip("/")
+    return (os.getenv("TYPEBOT_SURVEY_BASE_URL") or env_settings.typebot_survey_base_url).rstrip("/")
+
+
 def serialize_system_settings(row: SystemSettings) -> dict:
     """Serialize SystemSettings with strictly masked secret previews."""
     env_settings = get_settings()
@@ -142,8 +185,9 @@ def serialize_system_settings(row: SystemSettings) -> dict:
     effective_llm_key = db_llm_key or env_llm_key or None
 
     db_disc_key = decrypt_secret(row.discovery_api_key_enc)
+    env_serper_key = (os.getenv("SERPER_API_KEY") or env_settings.serper_api_key or "").strip()
     if row.discovery_provider == DiscoveryProviderType.SERPER_PLACES.value:
-        env_disc_key = (os.getenv("SERPER_API_KEY") or env_settings.serper_api_key or "").strip()
+        env_disc_key = env_serper_key
     elif row.discovery_provider == DiscoveryProviderType.GOOGLE_PLACES.value:
         env_disc_key = (
             os.getenv("GOOGLE_PLACES_API_KEY") or env_settings.google_places_api_key or ""
@@ -151,6 +195,24 @@ def serialize_system_settings(row: SystemSettings) -> dict:
     else:
         env_disc_key = ""
     effective_disc_key = db_disc_key or env_disc_key or None
+
+    db_web_key = decrypt_secret(getattr(row, "web_search_api_key_enc", None))
+    effective_web_key = (
+        db_web_key
+        or (db_disc_key if row.discovery_provider == DiscoveryProviderType.SERPER_PLACES.value else None)
+        or env_serper_key
+        or None
+    )
+    web_search_configured = bool(effective_web_key)
+
+    db_webhook_secret = decrypt_secret(getattr(row, "webhook_secret_enc", None))
+    env_webhook_secret = (os.getenv("TYPEBOT_WEBHOOK_SECRET") or env_settings.typebot_webhook_secret or "").strip()
+    effective_webhook_secret = db_webhook_secret or env_webhook_secret or None
+
+    effective_typebot_url = (
+        (getattr(row, "typebot_survey_url", None) or "").strip()
+        or (os.getenv("TYPEBOT_SURVEY_BASE_URL") or env_settings.typebot_survey_base_url).strip()
+    )
 
     return {
         "id": row.id,
@@ -169,6 +231,16 @@ def serialize_system_settings(row: SystemSettings) -> dict:
             and bool(os.getenv("GOSOM_API_URL") or env_settings.gosom_api_url)
             else bool(effective_disc_key)
         ),
+        "web_search_api_key_masked": mask_secret(effective_web_key),
+        "web_search_configured": web_search_configured,
         "default_product_desc": row.default_product_desc,
+        "default_country_market": getattr(row, "default_country_market", None),
+        "default_target_industry": getattr(row, "default_target_industry", None),
+        "company_intro": getattr(row, "company_intro", None),
+        "typebot_survey_url": effective_typebot_url,
+        "webhook_endpoint_url": "/api/webhooks/typebot",
+        "webhook_secret_masked": mask_secret(effective_webhook_secret),
+        "webhook_secret_configured": bool(effective_webhook_secret),
+        "outreach_paused": bool(getattr(row, "outreach_paused", False)),
         "updated_at": row.updated_at,
     }

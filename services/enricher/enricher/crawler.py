@@ -22,13 +22,16 @@ TARGET_SUBPAGE_KEYWORDS = (
     "products",
     "product",
     "catalog",
+    "team",
+    "leadership",
+    "people",
     "services",
     "company",
     "who-we-are",
     "reach-us",
     "impressum",
 )
-DEFAULT_FALLBACK_PATHS = ("/about", "/contact", "/products")
+DEFAULT_FALLBACK_PATHS = ("/about", "/contact", "/products", "/team")
 
 
 @dataclass

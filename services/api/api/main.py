@@ -16,6 +16,7 @@ from api.routers import (
     intent_calcom,
     knowledge,
     leads,
+    outreach,
     replies,
     settings as settings_router,
     suppression,
@@ -42,6 +43,7 @@ app.add_middleware(
 
 app.include_router(settings_router.router)
 app.include_router(tasks.router)
+app.include_router(outreach.router)
 app.include_router(dashboard.router)
 app.include_router(leads.router)
 app.include_router(accounts.router)

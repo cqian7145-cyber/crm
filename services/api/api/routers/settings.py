@@ -1,12 +1,15 @@
-"""System settings, live connectivity self-checks, and demo data cleanup endpoints."""
+"""System settings, tiered LIVE pre-flight self-checks, DNS domain health, and demo cleanup."""
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import time
 from typing import Any
 
+import dns.exception
+import dns.resolver
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
@@ -15,18 +18,65 @@ from sqlalchemy.orm import Session
 from b2b_core.config import get_settings
 from b2b_core.crypto import encrypt_secret
 from b2b_core.database import get_db
-from b2b_core.enums import DiscoveryProviderType, LLMProvider, RuntimeMode
-from b2b_core.models import AcquisitionTask, Lead
+from b2b_core.enums import (
+    AccountHealthStatus,
+    DiscoveryProviderType,
+    LLMProvider,
+    RuntimeMode,
+)
+from b2b_core.models import AcquisitionTask, Lead, SendingAccount
 from b2b_core.system_settings import (
     DEFAULT_LLM_ENDPOINTS,
     get_or_create_system_settings,
     resolve_discovery_config,
     resolve_llm_config,
+    resolve_web_search_api_key,
     serialize_system_settings,
 )
-from api.schemas import ConnectionTestIn, SystemSettingsOut, SystemSettingsUpdateIn
+from api.schemas import (
+    ConnectionTestIn,
+    DnsHealthIn,
+    SystemSettingsOut,
+    SystemSettingsUpdateIn,
+)
 
 router = APIRouter(tags=["settings"])
+
+_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+
+
+def _hydrate_settings_response(db: Session, row) -> dict[str, Any]:
+    data = serialize_system_settings(row)
+    data["demo_leads_count"] = int(
+        db.execute(select(func.count(Lead.id)).where(Lead.is_demo.is_(True))).scalar_one() or 0
+    )
+    data["demo_tasks_count"] = int(
+        db.execute(
+            select(func.count(AcquisitionTask.id)).where(AcquisitionTask.is_demo.is_(True))
+        ).scalar_one()
+        or 0
+    )
+    data["live_leads_count"] = int(
+        db.execute(select(func.count(Lead.id)).where(Lead.is_demo.is_(False))).scalar_one() or 0
+    )
+    data["live_tasks_count"] = int(
+        db.execute(
+            select(func.count(AcquisitionTask.id)).where(AcquisitionTask.is_demo.is_(False))
+        ).scalar_one()
+        or 0
+    )
+    data["healthy_sending_accounts_count"] = int(
+        db.execute(
+            select(func.count(SendingAccount.id)).where(
+                SendingAccount.is_active.is_(True),
+                SendingAccount.health_status.in_(
+                    [AccountHealthStatus.HEALTHY.value, AccountHealthStatus.WARMING.value]
+                ),
+            )
+        ).scalar_one()
+        or 0
+    )
+    return data
 
 
 def _check_email_verifier() -> dict[str, Any]:
@@ -80,34 +130,17 @@ def _check_llm(db: Session) -> dict[str, Any]:
             "details": {"provider": cfg.provider, "base_url": cfg.base_url, "model": cfg.model},
         }
     try:
-        headers = {"Authorization": f"Bearer {cfg.api_key}"}
+        headers = {"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"}
         with httpx.Client(timeout=10.0) as client:
-            resp = client.get(f"{cfg.base_url.rstrip('/')}/models", headers=headers)
-            latency = int((time.perf_counter() - t0) * 1000)
-            if resp.status_code == 200:
-                return {
-                    "target": "llm",
-                    "ok": True,
-                    "latency_ms": latency,
-                    "message": f"LLM（{cfg.provider} / {cfg.model}）连通性正常。",
-                    "details": {"provider": cfg.provider, "model": cfg.model, "status_code": 200},
-                }
-            if resp.status_code in (401, 403):
-                return {
-                    "target": "llm",
-                    "ok": False,
-                    "latency_ms": latency,
-                    "message": f"LLM API Key 鉴权失败（HTTP {resp.status_code}），请核对 Key 是否正确。",
-                    "details": {"provider": cfg.provider, "status_code": resp.status_code},
-                }
-            # Some OpenAI-compatible gateways disable /models; try a lightweight chat ping
+            # Minimal-token real chat probe first to verify both key & model availability
             chat_resp = client.post(
                 f"{cfg.base_url.rstrip('/')}/chat/completions",
-                headers={**headers, "Content-Type": "application/json"},
+                headers=headers,
                 json={
                     "model": cfg.model,
-                    "messages": [{"role": "user", "content": "ping"}],
-                    "max_tokens": 5,
+                    "messages": [{"role": "user", "content": "Reply OK"}],
+                    "max_tokens": 4,
+                    "temperature": 0,
                 },
             )
             latency = int((time.perf_counter() - t0) * 1000)
@@ -116,8 +149,27 @@ def _check_llm(db: Session) -> dict[str, Any]:
                     "target": "llm",
                     "ok": True,
                     "latency_ms": latency,
-                    "message": f"LLM（{cfg.provider} / {cfg.model}）对话测试成功。",
-                    "details": {"provider": cfg.provider, "model": cfg.model},
+                    "message": f"LLM（{cfg.provider} / {cfg.model}）最小 Token 探测通过（{latency}ms）。",
+                    "details": {"provider": cfg.provider, "model": cfg.model, "status_code": 200},
+                }
+            if chat_resp.status_code in (401, 403):
+                return {
+                    "target": "llm",
+                    "ok": False,
+                    "latency_ms": latency,
+                    "message": f"LLM API Key 鉴权失败（HTTP {chat_resp.status_code}），请核对 Key 是否有效。",
+                    "details": {"provider": cfg.provider, "status_code": chat_resp.status_code},
+                }
+            # Fallback to /models if gateway restricts chat parameters
+            resp = client.get(f"{cfg.base_url.rstrip('/')}/models", headers={"Authorization": f"Bearer {cfg.api_key}"})
+            latency = int((time.perf_counter() - t0) * 1000)
+            if resp.status_code == 200:
+                return {
+                    "target": "llm",
+                    "ok": True,
+                    "latency_ms": latency,
+                    "message": f"LLM（{cfg.provider} / {cfg.model}）连通性正常（{latency}ms）。",
+                    "details": {"provider": cfg.provider, "model": cfg.model, "status_code": 200},
                 }
             return {
                 "target": "llm",
@@ -217,7 +269,7 @@ def _check_discovery(db: Session) -> dict[str, Any]:
                     "target": "discovery",
                     "ok": True,
                     "latency_ms": latency,
-                    "message": f"{cfg.provider} 采集源连通性测试通过。",
+                    "message": f"{cfg.provider} 采集源连通性测试通过（{latency}ms）。",
                     "details": {"provider": cfg.provider, "status_code": 200},
                 }
             return {
@@ -238,22 +290,243 @@ def _check_discovery(db: Session) -> dict[str, Any]:
         }
 
 
+def _check_web_search(db: Session) -> dict[str, Any]:
+    api_key = resolve_web_search_api_key(db)
+    t0 = time.perf_counter()
+    if not api_key:
+        return {
+            "target": "web_search",
+            "ok": False,
+            "latency_ms": 0,
+            "message": "尚未配置 Web Directory 搜索 Key（Serper Web Search），黄页/协会/展会渠道在 LIVE 模式下将不可用。",
+            "details": {"provider": "serper_web"},
+        }
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(
+                "https://google.serper.dev/search",
+                headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+                json={"q": "beauty salon directory Singapore", "num": 1},
+            )
+            latency = int((time.perf_counter() - t0) * 1000)
+            if resp.status_code == 200:
+                return {
+                    "target": "web_search",
+                    "ok": True,
+                    "latency_ms": latency,
+                    "message": f"Web Directory 搜索源（Serper）连通性正常（{latency}ms）。",
+                    "details": {"provider": "serper_web", "status_code": 200},
+                }
+            return {
+                "target": "web_search",
+                "ok": False,
+                "latency_ms": latency,
+                "message": f"Serper Web Search 返回 HTTP {resp.status_code}，请核对 Key。",
+                "details": {"provider": "serper_web", "status_code": resp.status_code},
+            }
+    except Exception as exc:  # noqa: BLE001
+        latency = int((time.perf_counter() - t0) * 1000)
+        return {
+            "target": "web_search",
+            "ok": False,
+            "latency_ms": latency,
+            "message": f"连接 Serper Web Search 失败：{exc}",
+            "details": {"provider": "serper_web"},
+        }
+
+
+def _check_sending_accounts(db: Session) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    accounts = db.execute(select(SendingAccount)).scalars().all()
+    active_healthy = [
+        a
+        for a in accounts
+        if a.is_active
+        and a.health_status
+        in {AccountHealthStatus.HEALTHY.value, AccountHealthStatus.WARMING.value}
+    ]
+    paused_err = [a for a in accounts if a.health_status == AccountHealthStatus.PAUSED_ERROR.value]
+    latency = int((time.perf_counter() - t0) * 1000)
+
+    if active_healthy:
+        return {
+            "target": "sending_accounts",
+            "ok": True,
+            "latency_ms": latency,
+            "message": f"已就绪 {len(active_healthy)} 个健康发件箱（共配置 {len(accounts)} 个）。",
+            "details": {
+                "total": len(accounts),
+                "healthy": len(active_healthy),
+                "paused_error": len(paused_err),
+            },
+        }
+    return {
+        "target": "sending_accounts",
+        "ok": False,
+        "latency_ms": latency,
+        "message": (
+            f"当前无可用健康发件箱（总计 {len(accounts)} 个，熔断 {len(paused_err)} 个）；"
+            "切换至 LIVE_FULL 前需至少添加并启用 1 个发件箱。"
+        ),
+        "details": {
+            "total": len(accounts),
+            "healthy": 0,
+            "paused_error": len(paused_err),
+        },
+    }
+
+
+def _normalize_domain(raw: str) -> str:
+    val = (raw or "").strip().lower()
+    if "@" in val:
+        val = val.split("@", 1)[1]
+    val = re.sub(r"^https?://", "", val)
+    val = val.split("/", 1)[0].split(":", 1)[0].strip(".")
+    return val
+
+
+def _run_dns_health_check(domain: str) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    resolver = dns.resolver.Resolver()
+    resolver.timeout = 3.0
+    resolver.lifetime = 4.0
+
+    # 1. MX records
+    mx_records: list[str] = []
+    mx_error: str | None = None
+    try:
+        answers = resolver.resolve(domain, "MX")
+        mx_records = sorted(f"{r.preference} {str(r.exchange).rstrip('.')}" for r in answers)
+    except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.NoNameservers, dns.exception.Timeout) as exc:
+        mx_error = exc.__class__.__name__
+    except Exception as exc:  # noqa: BLE001
+        mx_error = str(exc)
+
+    if mx_records:
+        mx_check = {
+            "status": "green",
+            "ok": True,
+            "records": mx_records,
+            "summary": f"已配置 {len(mx_records)} 条 MX 记录，可正常收发回信。",
+        }
+    else:
+        mx_check = {
+            "status": "red",
+            "ok": False,
+            "records": [],
+            "summary": f"未检测到 MX 记录（{mx_error or '缺失'}），发件域名无法接收客户回复，易被判为垃圾邮件。",
+        }
+
+    # 2. SPF (TXT)
+    spf_records: list[str] = []
+    spf_error: str | None = None
+    try:
+        answers = resolver.resolve(domain, "TXT")
+        for rdata in answers:
+            txt = "".join(
+                part.decode("utf-8", errors="ignore") if isinstance(part, bytes) else str(part)
+                for part in rdata.strings
+            )
+            if txt.lower().startswith("v=spf1"):
+                spf_records.append(txt)
+    except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.NoNameservers, dns.exception.Timeout) as exc:
+        spf_error = exc.__class__.__name__
+    except Exception as exc:  # noqa: BLE001
+        spf_error = str(exc)
+
+    if spf_records:
+        joined = " ".join(spf_records).lower()
+        if "-all" in joined or "~all" in joined:
+            spf_check = {
+                "status": "green",
+                "ok": True,
+                "records": spf_records,
+                "summary": "SPF 记录完整且包含防伪造策略（-all / ~all）。",
+            }
+        else:
+            spf_check = {
+                "status": "yellow",
+                "ok": True,
+                "records": spf_records,
+                "summary": "已配置 SPF 记录，但建议末尾使用 ~all 或 -all 以提高进箱率。",
+            }
+    else:
+        spf_check = {
+            "status": "red",
+            "ok": False,
+            "records": [],
+            "summary": f"未检测到 v=spf1 记录（{spf_error or '缺失'}），请在域名 DNS 添加 TXT 记录授权发件服务器。",
+        }
+
+    # 3. DMARC (_dmarc.<domain> TXT)
+    dmarc_records: list[str] = []
+    dmarc_error: str | None = None
+    try:
+        answers = resolver.resolve(f"_dmarc.{domain}", "TXT")
+        for rdata in answers:
+            txt = "".join(
+                part.decode("utf-8", errors="ignore") if isinstance(part, bytes) else str(part)
+                for part in rdata.strings
+            )
+            if txt.lower().startswith("v=dmarc1"):
+                dmarc_records.append(txt)
+    except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.NoNameservers, dns.exception.Timeout) as exc:
+        dmarc_error = exc.__class__.__name__
+    except Exception as exc:  # noqa: BLE001
+        dmarc_error = str(exc)
+
+    if dmarc_records:
+        joined_dmarc = " ".join(dmarc_records).lower()
+        if "p=reject" in joined_dmarc or "p=quarantine" in joined_dmarc:
+            dmarc_check = {
+                "status": "green",
+                "ok": True,
+                "records": dmarc_records,
+                "summary": "DMARC 已启用强制防护策略（quarantine/reject），防仿冒评级优秀。",
+            }
+        else:
+            dmarc_check = {
+                "status": "yellow",
+                "ok": True,
+                "records": dmarc_records,
+                "summary": "已配置 DMARC（监控模式 p=none），预热完成后建议升级至 p=quarantine。",
+            }
+    else:
+        dmarc_check = {
+            "status": "red",
+            "ok": False,
+            "records": [],
+            "summary": f"未检测到 _dmarc.{domain} 记录（{dmarc_error or '缺失'}），Gmail/Yahoo 批量发信强制要求 DMARC。",
+        }
+
+    statuses = [mx_check["status"], spf_check["status"], dmarc_check["status"]]
+    if "red" in statuses:
+        overall = "red"
+        overall_message = "域名存在缺失的防进垃圾箱解析项，建议补齐标红记录后再进行大批量冷邮件触达。"
+    elif "yellow" in statuses:
+        overall = "yellow"
+        overall_message = "基础解析已就绪，部分策略可进一步加固以提升海外企业收件箱触达率。"
+    else:
+        overall = "green"
+        overall_message = "MX / SPF / DMARC 全部绿灯，该副域名已满足海外 B2B 防进垃圾箱发信标准。"
+
+    return {
+        "domain": domain,
+        "overall_status": overall,
+        "overall_message": overall_message,
+        "latency_ms": int((time.perf_counter() - t0) * 1000),
+        "checks": {
+            "mx": mx_check,
+            "spf": spf_check,
+            "dmarc": dmarc_check,
+        },
+    }
+
+
 @router.get("/api/settings", response_model=SystemSettingsOut)
 def get_system_settings(db: Session = Depends(get_db)):
     row = get_or_create_system_settings(db)
-    data = serialize_system_settings(row)
-    demo_leads_count = int(
-        db.execute(select(func.count(Lead.id)).where(Lead.is_demo.is_(True))).scalar_one() or 0
-    )
-    demo_tasks_count = int(
-        db.execute(
-            select(func.count(AcquisitionTask.id)).where(AcquisitionTask.is_demo.is_(True))
-        ).scalar_one()
-        or 0
-    )
-    data["demo_leads_count"] = demo_leads_count
-    data["demo_tasks_count"] = demo_tasks_count
-    return data
+    return _hydrate_settings_response(db, row)
 
 
 @router.put("/api/settings", response_model=SystemSettingsOut)
@@ -303,29 +576,40 @@ def update_system_settings(payload: SystemSettingsUpdateIn, db: Session = Depend
     elif payload.discovery_api_key is not None and payload.discovery_api_key.strip():
         row.discovery_api_key_enc = encrypt_secret(payload.discovery_api_key)
 
+    if payload.clear_web_search_api_key:
+        row.web_search_api_key_enc = None
+    elif payload.web_search_api_key is not None and payload.web_search_api_key.strip():
+        row.web_search_api_key_enc = encrypt_secret(payload.web_search_api_key)
+
     if payload.default_product_desc is not None:
         row.default_product_desc = payload.default_product_desc.strip() or None
 
+    if payload.default_country_market is not None:
+        row.default_country_market = payload.default_country_market.strip() or None
+
+    if payload.default_target_industry is not None:
+        row.default_target_industry = payload.default_target_industry.strip() or None
+
+    if payload.company_intro is not None:
+        row.company_intro = payload.company_intro.strip() or None
+
+    if payload.typebot_survey_url is not None:
+        row.typebot_survey_url = payload.typebot_survey_url.strip() or None
+
+    if payload.clear_webhook_secret:
+        row.webhook_secret_enc = None
+    elif payload.webhook_secret is not None and payload.webhook_secret.strip():
+        row.webhook_secret_enc = encrypt_secret(payload.webhook_secret)
+
     db.commit()
     db.refresh(row)
-
-    data = serialize_system_settings(row)
-    data["demo_leads_count"] = int(
-        db.execute(select(func.count(Lead.id)).where(Lead.is_demo.is_(True))).scalar_one() or 0
-    )
-    data["demo_tasks_count"] = int(
-        db.execute(
-            select(func.count(AcquisitionTask.id)).where(AcquisitionTask.is_demo.is_(True))
-        ).scalar_one()
-        or 0
-    )
-    return data
+    return _hydrate_settings_response(db, row)
 
 
 @router.post("/api/settings/test-connection")
 def test_connection(payload: ConnectionTestIn, db: Session = Depends(get_db)):
     target = (payload.target or "all").strip().lower()
-    if target not in ("llm", "discovery", "email_verifier", "all"):
+    if target not in ("llm", "discovery", "web_search", "email_verifier", "sending_accounts", "all"):
         raise HTTPException(status_code=400, detail=f"Invalid test target: {target}")
 
     checks: dict[str, dict[str, Any]] = {}
@@ -333,22 +617,52 @@ def test_connection(payload: ConnectionTestIn, db: Session = Depends(get_db)):
         checks["llm"] = _check_llm(db)
     if target in ("discovery", "all"):
         checks["discovery"] = _check_discovery(db)
+    if target in ("web_search", "all"):
+        checks["web_search"] = _check_web_search(db)
     if target in ("email_verifier", "all"):
         checks["email_verifier"] = _check_email_verifier()
+    if target in ("sending_accounts", "all"):
+        checks["sending_accounts"] = _check_sending_accounts(db)
 
     all_ok = all(item["ok"] for item in checks.values())
+    live_discovery_ready = (
+        checks.get("llm", {}).get("ok", False)
+        and checks.get("discovery", {}).get("ok", False)
+        and checks.get("email_verifier", {}).get("ok", False)
+        if target == "all"
+        else all_ok
+    )
+    live_full_ready = (
+        live_discovery_ready and checks.get("sending_accounts", {}).get("ok", False)
+        if target == "all"
+        else all_ok
+    )
     return {
         "target": target,
         "all_ok": all_ok,
-        "live_ready": (
-            checks.get("llm", {}).get("ok", False)
-            and checks.get("discovery", {}).get("ok", False)
-            and checks.get("email_verifier", {}).get("ok", False)
-            if target == "all"
-            else all_ok
-        ),
+        "live_ready": live_discovery_ready,
+        "live_discovery_ready": live_discovery_ready,
+        "live_full_ready": live_full_ready,
         "checks": checks,
     }
+
+
+@router.post("/api/settings/dns-health")
+def check_domain_dns_health(payload: DnsHealthIn):
+    domain = _normalize_domain(payload.domain)
+    if not domain or not _DOMAIN_RE.match(domain):
+        return {
+            "domain": domain or payload.domain,
+            "overall_status": "red",
+            "overall_message": "域名格式无效，请输入类似 mail.yourcompany.com 或发件邮箱地址。",
+            "latency_ms": 0,
+            "checks": {
+                "mx": {"status": "red", "ok": False, "records": [], "summary": "域名格式无效"},
+                "spf": {"status": "red", "ok": False, "records": [], "summary": "域名格式无效"},
+                "dmarc": {"status": "red", "ok": False, "records": [], "summary": "域名格式无效"},
+            },
+        }
+    return _run_dns_health_check(domain)
 
 
 @router.delete("/api/dev/demo-data")

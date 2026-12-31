@@ -144,37 +144,92 @@ def _resolve_my_product_for_lead(
     return my_product, target_industry
 
 
-def refresh_task_counters(db: Session, task_id) -> None:
-    """Recompute researched_count, qualified_count, and plans_generated_count for an AcquisitionTask."""
+def refresh_task_counters(db: Session, task_id) -> AcquisitionTask | None:
+    """Recompute exact P0-2 funnel telemetry counters for an AcquisitionTask."""
     if not task_id:
-        return
+        return None
+    db.expire_all()
     task = db.get(AcquisitionTask, task_id)
     if task is None:
-        return
-    leads = db.execute(select(Lead).where(Lead.task_id == task_id)).scalars().all()
+        return None
+
+    from sqlalchemy.orm import selectinload
+
+    leads = (
+        db.execute(
+            select(Lead)
+            .options(
+                selectinload(Lead.ai_enrichment),
+                selectinload(Lead.email_verifications),
+                selectinload(Lead.outreach_plan),
+            )
+            .where(Lead.task_id == task_id)
+        )
+        .scalars()
+        .all()
+    )
     task.discovered_count = len(leads)
-    lead_ids = [l.id for l in leads]
-    if not lead_ids:
+    if not leads:
+        task.contacts_extracted_count = 0
+        task.verified_valid_count = 0
+        task.risky_or_invalid_count = 0
         task.researched_count = 0
         task.qualified_count = 0
         task.plans_generated_count = 0
+        task.failed_count = 0
         db.commit()
-        return
+        return task
 
-    enrichments = (
-        db.execute(select(AIEnrichment).where(AIEnrichment.lead_id.in_(lead_ids))).scalars().all()
-    )
-    task.researched_count = len(enrichments)
-    task.qualified_count = sum(
-        1 for e in enrichments if (e.icp_score is not None and e.icp_score >= 70) or bool(e.icp_passed)
-    )
-    task.plans_generated_count = int(
-        db.execute(
-            select(func.count(OutreachPlan.id)).where(OutreachPlan.lead_id.in_(lead_ids))
-        ).scalar_one()
-        or 0
-    )
+    contacts_extracted = 0
+    verified_valid = 0
+    risky_or_invalid = 0
+    researched = 0
+    qualified = 0
+    plans_generated = 0
+    failed = 0
+
+    for lead in leads:
+        evs = lead.email_verifications or []
+        if evs or lead.primary_email or lead.phone:
+            contacts_extracted += 1
+
+        has_valid = any(
+            ev.status == EmailVerificationStatus.VALID.value
+            and not ev.is_catch_all
+            and not ev.is_disposable
+            for ev in evs
+        )
+        has_risky_or_invalid = any(
+            ev.is_catch_all
+            or ev.status in (EmailVerificationStatus.RISKY.value, EmailVerificationStatus.INVALID.value)
+            for ev in evs
+        )
+        if has_valid:
+            verified_valid += 1
+        elif has_risky_or_invalid:
+            risky_or_invalid += 1
+
+        if lead.research_status == "FAILED":
+            failed += 1
+        elif lead.ai_enrichment is not None or lead.research_status == "COMPLETED":
+            researched += 1
+            if (lead.icp_score is not None and lead.icp_score >= 70) or (
+                lead.ai_enrichment is not None and bool(lead.ai_enrichment.icp_passed)
+            ):
+                qualified += 1
+
+        if lead.outreach_plan is not None:
+            plans_generated += 1
+
+    task.contacts_extracted_count = contacts_extracted
+    task.verified_valid_count = verified_valid
+    task.risky_or_invalid_count = risky_or_invalid
+    task.researched_count = researched
+    task.qualified_count = qualified
+    task.plans_generated_count = plans_generated
+    task.failed_count = failed
     db.commit()
+    return task
 
 
 async def research_lead_for_studio(
@@ -184,6 +239,8 @@ async def research_lead_for_studio(
     my_product: str | None = None,
     target_industry: str | None = None,
     verifier_client: EmailVerifierClient | None = None,
+    deep_website_crawl: bool = True,
+    refresh_parent_task: bool = True,
 ) -> EnrichLeadSummary:
     """Run one-click research on a single lead using dynamic settings & transparent email verification."""
     resolved_product, resolved_industry = _resolve_my_product_for_lead(db, lead, my_product)
@@ -191,19 +248,39 @@ async def research_lead_for_studio(
         resolved_industry = target_industry
     llm_cfg = resolve_llm_config(db)
 
-    summary = await enrich_lead_async(
-        db=db,
-        lead=lead,
-        verifier_client=verifier_client,
-        mock_llm=(True if llm_cfg.runtime_mode == "DEMO" else None),
-        prefer_crawl4ai=False,  # fast httpx + Crawl4AI-compatible cleaning for snappy interactive research
-        skip_verify_on_low_fit=False,  # always verify extracted emails transparently in Studio research
-        auto_waterfall=False,
-        my_product=resolved_product,
-        target_industry=resolved_industry,
-        llm_config=llm_cfg,
-    )
-    if lead.task_id:
+    original_url = lead.website_url
+    try:
+        if not deep_website_crawl:
+            # Respect user unchecked 'company_website': evaluate from listing info without crawling subpages
+            lead.website_url = None
+        summary = await enrich_lead_async(
+            db=db,
+            lead=lead,
+            verifier_client=verifier_client,
+            mock_llm=(True if llm_cfg.runtime_mode == "DEMO" else None),
+            prefer_crawl4ai=False,
+            skip_verify_on_low_fit=False,
+            auto_waterfall=False,
+            my_product=resolved_product,
+            target_industry=resolved_industry,
+            llm_config=llm_cfg,
+        )
+        if not deep_website_crawl and original_url:
+            lead.website_url = original_url
+        lead.research_status = "COMPLETED"
+        lead.research_error = None
+        db.commit()
+    except Exception as exc:
+        if not deep_website_crawl and original_url:
+            lead.website_url = original_url
+        lead.research_status = "FAILED"
+        lead.research_error = str(exc)[:500]
+        db.commit()
+        if refresh_parent_task and lead.task_id:
+            refresh_task_counters(db, lead.task_id)
+        raise
+
+    if refresh_parent_task and lead.task_id:
         refresh_task_counters(db, lead.task_id)
     return summary
 
@@ -347,7 +424,7 @@ def generate_outreach_plan_for_lead(
 
     llm_cfg = resolve_llm_config(db)
     use_live_llm = (
-        llm_cfg.runtime_mode == "LIVE"
+        llm_cfg.runtime_mode in ("LIVE", "LIVE_DISCOVERY", "LIVE_FULL")
         and llm_cfg.is_configured
         and os.getenv("MOCK_LLM", "").lower() not in ("true", "1", "yes")
     )

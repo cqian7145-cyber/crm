@@ -11,6 +11,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  ShieldHalf,
   Users,
 } from "lucide-react";
 import { api, type SystemSettings } from "@/lib/api";
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [forceOnboarding, setForceOnboarding] = useState(false);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -48,12 +50,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         loadSettings();
       }
     };
+    const openOnboardingHandler = () => {
+      setForceOnboarding(true);
+    };
     window.addEventListener("b2b:settings-updated", handler);
-    return () => window.removeEventListener("b2b:settings-updated", handler);
+    window.addEventListener("b2b:open-onboarding", openOnboardingHandler);
+    return () => {
+      window.removeEventListener("b2b:settings-updated", handler);
+      window.removeEventListener("b2b:open-onboarding", openOnboardingHandler);
+    };
   }, [loadSettings]);
 
-  const isDemo = (settings?.runtime_mode || "DEMO") === "DEMO";
-  const showOnboarding = Boolean(settings && !settings.onboarding_completed && pathname === "/");
+  const mode = settings?.runtime_mode || "DEMO";
+  const isDemo = mode === "DEMO";
+  const isLiveDiscovery = mode === "LIVE_DISCOVERY";
+  const showOnboarding = Boolean(
+    settings && (forceOnboarding || (!settings.onboarding_completed && pathname === "/"))
+  );
 
   return (
     <div className="min-h-screen flex bg-zinc-50 text-zinc-900">
@@ -68,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <nav className="flex-1 p-2.5 space-y-1">
+        <nav className="flex-1 p-2.5 space-y-1" aria-label="主导航">
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -113,13 +126,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Persistent Top Runtime Mode Banner */}
+        {/* Persistent 3-Tier Top Runtime Mode Banner */}
         <header
           data-testid="runtime-mode-banner"
+          data-runtime-mode={mode}
           className={cn(
             "h-10 px-6 border-b flex items-center justify-between text-xs",
             isDemo
               ? "bg-amber-50 border-amber-200 text-amber-900"
+              : isLiveDiscovery
+              ? "bg-sky-50 border-sky-200 text-sky-900"
               : "bg-emerald-50 border-emerald-200 text-emerald-900"
           )}
         >
@@ -127,12 +143,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {isDemo ? (
               <>
                 <FlaskConical className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                <span>DEMO 演示模式（模拟数据，不消耗真实 API 额度）</span>
+                <span>演示模式 · 使用模拟数据，零 API 消耗，不发真实邮件</span>
+              </>
+            ) : isLiveDiscovery ? (
+              <>
+                <ShieldHalf className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                <span>真实找客户 · 安全模式（已锁定自动发信，仅人工复制 / Dry-run）</span>
               </>
             ) : (
               <>
                 <Radio className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>LIVE 真实运行模式</span>
+                <span>完整真实运行模式（真实找客户 + 真实发件箱轮询触达）</span>
               </>
             )}
           </div>
@@ -146,10 +167,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/settings"
               className={cn(
                 "underline underline-offset-2 font-medium",
-                isDemo ? "text-amber-800 hover:text-amber-950" : "text-emerald-800 hover:text-emerald-950"
+                isDemo
+                  ? "text-amber-800 hover:text-amber-950"
+                  : isLiveDiscovery
+                  ? "text-sky-800 hover:text-sky-950"
+                  : "text-emerald-800 hover:text-emerald-950"
               )}
             >
-              {isDemo ? "切换至真实运行 / 配置 API →" : "检查连通性与 API 设置 →"}
+              {isDemo
+                ? "切换至真实找客户 / 配置 API →"
+                : isLiveDiscovery
+                ? "体检发件箱以升级完整运行 →"
+                : "查看 Pre-flight 体检与设置 →"}
             </Link>
           </div>
         </header>
@@ -164,6 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           settings={settings}
           onCompleted={(updated) => {
             setSettings(updated);
+            setForceOnboarding(false);
           }}
         />
       )}

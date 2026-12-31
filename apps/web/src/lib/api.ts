@@ -73,14 +73,118 @@ export interface OutreachPlan {
   recommended_products_json: RecommendedProductItem[];
   followup_steps_json: FollowupStepItem[];
   key_talking_points_json: string[];
-  status: "DRAFT" | "REVIEWED" | "QUEUED_OR_SENT";
+  status: "DRAFT" | "REVIEWED" | "QUEUED_OR_SENT" | "SKIPPED";
   created_at: string;
   updated_at: string;
 }
 
+export interface OutreachQueueEligibility {
+  can_auto_queue: boolean;
+  valid_email: string | null;
+  block_code: string | null;
+  block_reason: string | null;
+  is_demo_dry_run: boolean;
+}
+
+export interface OutreachReviewItem extends OutreachPlan {
+  survey_link: string;
+  queue_eligibility: OutreachQueueEligibility;
+  lead: {
+    id: string;
+    company_name: string;
+    country: string | null;
+    city: string | null;
+    website_url: string | null;
+    primary_email: string | null;
+    phone: string | null;
+    icp_score: number | null;
+    customer_type: string | null;
+    recommended_action: string | null;
+    source_detail: string | null;
+    is_demo: boolean;
+    status: string;
+    business_summary: string | null;
+    icp_reason: string | null;
+    main_products: string[];
+    email_verifications: Array<{
+      id: string;
+      email: string;
+      status: "VALID" | "INVALID" | "RISKY";
+      is_catch_all: boolean;
+      is_disposable: boolean;
+      is_role_account: boolean;
+      smtp_response: string | null;
+    }>;
+  };
+}
+
+export type RuntimeModeValue = "DEMO" | "LIVE_DISCOVERY" | "LIVE_FULL" | "LIVE";
+
+export interface OutreachPlansResponse {
+  runtime_mode: RuntimeModeValue;
+  outreach_paused: boolean;
+  has_active_account: boolean;
+  status_counts: Record<string, number>;
+  items: OutreachReviewItem[];
+}
+
+export interface OutreachOverviewResponse {
+  runtime_mode: RuntimeModeValue;
+  outreach_paused: boolean;
+  queue_stats: {
+    queued: number;
+    sending: number;
+    sent: number;
+    replied: number;
+    failed: number;
+    cancelled: number;
+    paused_accounts: number;
+  };
+  sending_accounts: Array<{
+    id: string;
+    label: string;
+    from_name: string;
+    email: string;
+    daily_limit: number;
+    sent_today: number;
+    bounces_today: number;
+    consecutive_errors: number;
+    health_status: string;
+    last_error: string | null;
+    is_active: boolean;
+  }>;
+  recent_email_logs: Array<{
+    id: string;
+    lead_id: string;
+    company_name: string | null;
+    step_number: number;
+    recipient_email: string;
+    subject: string;
+    status: string;
+    scheduled_at: string;
+    sent_at: string | null;
+    error_message: string | null;
+  }>;
+  high_intent_surveys: Array<{
+    id: string;
+    lead_id: string;
+    company_name: string;
+    country: string | null;
+    city: string | null;
+    primary_email: string | null;
+    icp_score: number | null;
+    customer_type: string | null;
+    lead_status: string | null;
+    purchase_volume: string | null;
+    budget_range: string | null;
+    pain_points: string | null;
+    submitted_at: string;
+  }>;
+}
+
 export interface SystemSettings {
   id: number;
-  runtime_mode: "DEMO" | "LIVE";
+  runtime_mode: RuntimeModeValue;
   onboarding_completed: boolean;
   llm_provider: "deepseek" | "gemini" | "openai_compatible";
   llm_base_url: string;
@@ -90,9 +194,22 @@ export interface SystemSettings {
   discovery_provider: "gosom" | "serper_places" | "google_places";
   discovery_api_key_masked: string | null;
   discovery_is_configured: boolean;
+  web_search_api_key_masked?: string | null;
+  web_search_configured?: boolean;
   default_product_desc: string | null;
+  default_country_market?: string | null;
+  default_target_industry?: string | null;
+  company_intro?: string | null;
+  typebot_survey_url?: string | null;
+  webhook_endpoint_url?: string;
+  webhook_secret_masked?: string | null;
+  webhook_secret_configured?: boolean;
+  outreach_paused?: boolean;
   demo_leads_count: number;
   demo_tasks_count: number;
+  live_leads_count?: number;
+  live_tasks_count?: number;
+  healthy_sending_accounts_count?: number;
   updated_at: string;
 }
 
@@ -108,8 +225,45 @@ export interface ConnectionTestResponse {
   target: string;
   all_ok: boolean;
   live_ready: boolean;
+  live_discovery_ready?: boolean;
+  live_full_ready?: boolean;
   checks: Record<string, ConnectionCheckResult>;
 }
+
+export interface DnsRecordCheck {
+  status: "green" | "yellow" | "red";
+  ok: boolean;
+  records: string[];
+  summary: string;
+}
+
+export interface DnsHealthResponse {
+  domain: string;
+  overall_status: "green" | "yellow" | "red";
+  overall_message: string;
+  latency_ms: number;
+  checks: {
+    mx: DnsRecordCheck;
+    spf: DnsRecordCheck;
+    dmarc: DnsRecordCheck;
+  };
+}
+
+export interface SendingAccountTestResponse {
+  account_id: string;
+  email: string;
+  ok: boolean;
+  smtp: { ok: boolean; latency_ms: number; message: string };
+  imap: { ok: boolean; latency_ms: number; message: string };
+}
+
+export type TaskStageState =
+  | "pending"
+  | "in_progress"
+  | "done"
+  | "partial_failed"
+  | "cancelled"
+  | "skipped";
 
 export interface AcquisitionTask {
   id: string;
@@ -119,12 +273,27 @@ export interface AcquisitionTask {
   my_product: string;
   target_count: number;
   sources_json: string[];
-  status: "PENDING" | "DISCOVERING" | "RESEARCHING" | "GENERATING_PLANS" | "COMPLETED" | "FAILED";
+  status:
+    | "PENDING"
+    | "DISCOVERING"
+    | "RESEARCHING"
+    | "GENERATING_PLANS"
+    | "COMPLETED"
+    | "PARTIAL_FAILED"
+    | "CANCELLED"
+    | "FAILED";
   current_step: string;
   discovered_count: number;
+  deduped_count: number;
+  contacts_extracted_count: number;
+  verified_valid_count: number;
+  risky_or_invalid_count: number;
   researched_count: number;
   qualified_count: number;
   plans_generated_count: number;
+  failed_count: number;
+  cancel_requested: boolean;
+  stage_status_json: Record<string, TaskStageState>;
   error_message: string | null;
   created_at: string;
   completed_at: string | null;
@@ -314,6 +483,9 @@ export interface Lead {
   customer_type?: string | null;
   recommended_action?: string | null;
   source_detail?: string | null;
+  research_status?: "PENDING" | "COMPLETED" | "FAILED";
+  research_error?: string | null;
+  source_channel?: string | null;
   created_at: string;
   updated_at: string;
   ai_enrichment: AIEnrichment | null;
@@ -613,7 +785,7 @@ export const api = {
   getSettings: () => request<SystemSettings>("/api/settings"),
 
   updateSettings: (payload: {
-    runtime_mode?: "DEMO" | "LIVE";
+    runtime_mode?: RuntimeModeValue;
     onboarding_completed?: boolean;
     llm_provider?: "deepseek" | "gemini" | "openai_compatible";
     llm_base_url?: string;
@@ -623,17 +795,38 @@ export const api = {
     discovery_provider?: "gosom" | "serper_places" | "google_places";
     discovery_api_key?: string;
     clear_discovery_api_key?: boolean;
+    web_search_api_key?: string;
+    clear_web_search_api_key?: boolean;
     default_product_desc?: string;
+    default_country_market?: string;
+    default_target_industry?: string;
+    company_intro?: string;
+    typebot_survey_url?: string;
+    webhook_secret?: string;
+    clear_webhook_secret?: boolean;
   }) =>
     request<SystemSettings>("/api/settings", {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
 
-  testConnection: (target: "llm" | "discovery" | "email_verifier" | "all" = "all") =>
+  testConnection: (
+    target: "llm" | "discovery" | "web_search" | "email_verifier" | "sending_accounts" | "all" = "all"
+  ) =>
     request<ConnectionTestResponse>("/api/settings/test-connection", {
       method: "POST",
       body: JSON.stringify({ target }),
+    }),
+
+  checkDnsHealth: (domain: string) =>
+    request<DnsHealthResponse>("/api/settings/dns-health", {
+      method: "POST",
+      body: JSON.stringify({ domain }),
+    }),
+
+  testSendingAccountConnection: (accountId: string) =>
+    request<SendingAccountTestResponse>(`/api/sending-accounts/${accountId}/test-connection`, {
+      method: "POST",
     }),
 
   clearDemoData: () =>
@@ -668,6 +861,16 @@ export const api = {
   },
 
   getTaskDetail: (taskId: string) => request<AcquisitionTaskDetail>(`/api/tasks/${taskId}`),
+
+  getTaskEventsUrl: (taskId: string) => `${API_BASE_URL}/api/tasks/${taskId}/events`,
+
+  cancelTask: (taskId: string) =>
+    request<AcquisitionTask>(`/api/tasks/${taskId}/cancel`, { method: "POST" }),
+
+  retryFailedTask: (taskId: string, sync = false) =>
+    request<AcquisitionTask>(`/api/tasks/${taskId}/retry-failed${sync ? "?sync=true" : ""}`, {
+      method: "POST",
+    }),
 
   researchTask: (taskId: string, onlyUnresearched = false) =>
     request<AcquisitionTask>(
@@ -767,6 +970,65 @@ export const api = {
     ),
 
   getLeadHistory: (leadId: string) => request<LeadHistoryResponse>(`/api/leads/${leadId}/history`),
+
+  // P0-3 AI Marketing Center (/outreach)
+  getOutreachPlans: (params?: { status?: string; include_demo?: boolean; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set("status", params.status);
+    if (params?.include_demo !== undefined) sp.set("include_demo", String(params.include_demo));
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return request<OutreachPlansResponse>(`/api/outreach/plans${qs ? `?${qs}` : ""}`);
+  },
+
+  approveAndQueuePlan: (
+    planId: string,
+    payload: {
+      email_subject?: string;
+      email_body?: string;
+      include_survey_link?: boolean;
+      include_followups?: boolean;
+      strict_live_only?: boolean;
+    }
+  ) =>
+    request<{
+      queued: boolean;
+      blocked: boolean;
+      block_code: string | null;
+      is_demo_dry_run?: boolean;
+      recipient_email?: string;
+      queued_count?: number;
+      queued_email_ids: string[];
+      plan_status: string;
+      message: string;
+    }>(`/api/outreach/plans/${planId}/approve-queue`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  markPlanManualSent: (
+    planId: string,
+    payload?: { email_subject?: string; email_body?: string; include_survey_link?: boolean }
+  ) =>
+    request<{ id: string; lead_id: string; status: string; lead_status: string | null; message: string }>(
+      `/api/outreach/plans/${planId}/mark-manual-sent`,
+      { method: "POST", body: JSON.stringify(payload || {}) }
+    ),
+
+  skipOutreachPlan: (planId: string) =>
+    request<{ id: string; lead_id: string; status: string; message: string }>(
+      `/api/outreach/plans/${planId}/skip`,
+      { method: "POST" }
+    ),
+
+  getOutreachOverview: (limit = 80) =>
+    request<OutreachOverviewResponse>(`/api/outreach/overview?limit=${limit}`),
+
+  toggleOutreachPause: (paused?: boolean) =>
+    request<{ outreach_paused: boolean; message: string }>("/api/outreach/pause-toggle", {
+      method: "POST",
+      body: JSON.stringify(paused === undefined ? {} : { paused }),
+    }),
 
   importGosomCsv: (file: File) => {
     const fd = new FormData();

@@ -1,4 +1,4 @@
-.PHONY: help infra-up infra-down up down logs migrate revision test-all test-go test-py smoke-test build-full
+.PHONY: help infra-up infra-down up down logs migrate revision test-all test-go test-py smoke-test verify-ui build-full
 
 PYTHON ?= .venv/bin/python
 ALEMBIC ?= .venv/bin/alembic
@@ -12,6 +12,7 @@ help:
 	@echo "  make test-go       Run Go email-verifier unit tests"
 	@echo "  make test-py       Run all Python tests (Phase 1 + Phase 2 + Phase 3)"
 	@echo "  make test-all      Run Go + Python + Next.js build checks"
+	@echo "  make verify-ui     Run real-browser Playwright E2E verification across all 5 modules"
 	@echo "  make smoke-test    Run end-to-end smoke test (CSV -> Enrich -> Dry-run -> Typebot)"
 	@echo "  make build-full    Build all Docker Compose microservice images (--profile full)"
 	@echo "  make up            Start full microservice stack via Docker Compose"
@@ -38,6 +39,9 @@ test-py:
 
 test-all: test-go test-py
 	cd apps/web && npm run lint && npm run build
+
+verify-ui: infra-up migrate
+	$(PYTHON) scripts/e2e_verify_workbench.py
 
 smoke-test: infra-up migrate
 	MOCK_SMTP_CHECK=true MOCK_LLM=true MAILER_DRY_RUN=true IGNORE_TIMEZONE_WINDOW=true $(PYTHON) scripts/smoke_test.py

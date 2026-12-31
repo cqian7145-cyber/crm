@@ -205,6 +205,15 @@ class Lead(TimestampMixin, Base):
     customer_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     recommended_action: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    research_status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="PENDING",
+        server_default="PENDING",
+        index=True,
+    )
+    research_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_channel: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
     # Relationships
     task: Mapped[AcquisitionTask | None] = relationship(back_populates="leads")
@@ -1642,7 +1651,10 @@ class SystemSettings(Base):
     __tablename__ = "system_settings"
     __table_args__ = (
         CheckConstraint("id = 1", name="ck_system_settings_singleton"),
-        CheckConstraint("runtime_mode IN ('DEMO','LIVE')", name="ck_system_settings_runtime_mode"),
+        CheckConstraint(
+            "runtime_mode IN ('DEMO','LIVE','LIVE_DISCOVERY','LIVE_FULL')",
+            name="ck_system_settings_runtime_mode",
+        ),
         CheckConstraint(
             "llm_provider IN ('deepseek','gemini','openai_compatible')",
             name="ck_system_settings_llm_provider",
@@ -1655,7 +1667,7 @@ class SystemSettings(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=1)
     runtime_mode: Mapped[str] = mapped_column(
-        String(16),
+        String(24),
         nullable=False,
         default=RuntimeMode.DEMO.value,
         server_default=RuntimeMode.DEMO.value,
@@ -1692,7 +1704,19 @@ class SystemSettings(Base):
         server_default=DiscoveryProviderType.SERPER_PLACES.value,
     )
     discovery_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    web_search_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     default_product_desc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    default_country_market: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    default_target_industry: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    company_intro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    typebot_survey_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    webhook_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outreach_paused: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -1705,7 +1729,7 @@ class AcquisitionTask(Base):
     __tablename__ = "acquisition_tasks"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('PENDING','DISCOVERING','RESEARCHING','GENERATING_PLANS','COMPLETED','FAILED')",
+            "status IN ('PENDING','DISCOVERING','RESEARCHING','GENERATING_PLANS','COMPLETED','PARTIAL_FAILED','CANCELLED','FAILED')",
             name="ck_acquisition_tasks_status",
         ),
         CheckConstraint(
@@ -1713,9 +1737,14 @@ class AcquisitionTask(Base):
             name="ck_acquisition_tasks_target_count",
         ),
         CheckConstraint("discovered_count >= 0", name="ck_acquisition_tasks_discovered_nonneg"),
+        CheckConstraint("deduped_count >= 0", name="ck_acquisition_tasks_deduped_nonneg"),
+        CheckConstraint("contacts_extracted_count >= 0", name="ck_acquisition_tasks_contacts_nonneg"),
+        CheckConstraint("verified_valid_count >= 0", name="ck_acquisition_tasks_verified_valid_nonneg"),
+        CheckConstraint("risky_or_invalid_count >= 0", name="ck_acquisition_tasks_risky_invalid_nonneg"),
         CheckConstraint("researched_count >= 0", name="ck_acquisition_tasks_researched_nonneg"),
         CheckConstraint("qualified_count >= 0", name="ck_acquisition_tasks_qualified_nonneg"),
         CheckConstraint("plans_generated_count >= 0", name="ck_acquisition_tasks_plans_nonneg"),
+        CheckConstraint("failed_count >= 0", name="ck_acquisition_tasks_failed_nonneg"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1755,9 +1784,26 @@ class AcquisitionTask(Base):
         server_default=AcquisitionTaskStatus.PENDING.value,
     )
     discovered_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    deduped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    contacts_extracted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    verified_valid_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    risky_or_invalid_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     researched_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     qualified_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     plans_generated_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    stage_status_json: Mapped[dict[str, str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
@@ -1775,7 +1821,7 @@ class OutreachPlan(TimestampMixin, Base):
     __tablename__ = "outreach_plans"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('DRAFT','REVIEWED','QUEUED_OR_SENT')",
+            "status IN ('DRAFT','REVIEWED','QUEUED_OR_SENT','SKIPPED')",
             name="ck_outreach_plans_status",
         ),
     )
