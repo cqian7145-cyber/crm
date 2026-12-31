@@ -42,6 +42,23 @@ class AIEnrichmentOut(BaseModel):
     icebreaker: str | None = None
     icebreaker_edited: bool = False
     llm_model: str | None = None
+    raw_llm_json: dict[str, Any] | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class OutreachPlanOut(BaseModel):
+    id: uuid.UUID
+    lead_id: uuid.UUID
+    task_id: uuid.UUID | None = None
+    email_subject: str
+    email_body: str
+    recommended_products_json: list[dict[str, Any]] = []
+    followup_steps_json: list[dict[str, Any]] = []
+    key_talking_points_json: list[str] = []
+    status: str
+    created_at: dt.datetime
+    updated_at: dt.datetime
 
     model_config = {"from_attributes": True}
 
@@ -122,9 +139,15 @@ class LeadOut(BaseModel):
     deal_value_usd: float | None = None
     deal_currency: str = "USD"
     won_at: dt.datetime | None = None
+    task_id: uuid.UUID | None = None
+    is_demo: bool = False
+    customer_type: str | None = None
+    recommended_action: str | None = None
+    source_detail: str | None = None
     created_at: dt.datetime
     updated_at: dt.datetime
     ai_enrichment: AIEnrichmentOut | None = None
+    outreach_plan: OutreachPlanOut | None = None
     email_verifications: list[EmailVerificationOut] = []
     contacts: list[LeadContactOut] = []
     intent_signals: list[IntentSignalSummaryOut] = []
@@ -500,3 +523,105 @@ class SimulateCalcomBookingIn(BaseModel):
     end_time: dt.datetime | None = None
     meeting_url: str = "https://meet.google.com/b2b-export-demo"
     cancellation_reason: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# P0 B2B Lead Studio Schemas
+# ---------------------------------------------------------------------------
+
+
+class SystemSettingsOut(BaseModel):
+    id: int = 1
+    runtime_mode: str = "DEMO"
+    onboarding_completed: bool = False
+    llm_provider: str = "deepseek"
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_model: str = "deepseek-chat"
+    llm_api_key_masked: str | None = None
+    llm_is_configured: bool = False
+    discovery_provider: str = "serper_places"
+    discovery_api_key_masked: str | None = None
+    discovery_is_configured: bool = False
+    default_product_desc: str | None = None
+    demo_leads_count: int = 0
+    demo_tasks_count: int = 0
+    updated_at: dt.datetime
+
+
+class SystemSettingsUpdateIn(BaseModel):
+    runtime_mode: str | None = None
+    onboarding_completed: bool | None = None
+    llm_provider: str | None = None
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_api_key: str | None = None
+    clear_llm_api_key: bool = False
+    discovery_provider: str | None = None
+    discovery_api_key: str | None = None
+    clear_discovery_api_key: bool = False
+    default_product_desc: str | None = None
+
+
+class ConnectionTestIn(BaseModel):
+    target: str = Field(default="all", pattern="^(llm|discovery|email_verifier|all)$")
+
+
+class AcquisitionTaskCreateIn(BaseModel):
+    country_market: str = Field(..., min_length=1, max_length=128)
+    target_industry: str = Field(..., min_length=1, max_length=255)
+    my_product: str = Field(..., min_length=1, max_length=2000)
+    target_count: int = Field(default=20, ge=1, le=200)
+    sources: list[str] = Field(default_factory=lambda: ["google_maps", "website_crawl"])
+    auto_research: bool = True
+    auto_generate_plans: bool = False
+    sync: bool = False
+
+
+class AcquisitionTaskOut(BaseModel):
+    id: uuid.UUID
+    is_demo: bool
+    country_market: str
+    target_industry: str
+    my_product: str
+    target_count: int
+    sources_json: list[str] = []
+    status: str
+    current_step: str
+    discovered_count: int
+    researched_count: int
+    qualified_count: int
+    plans_generated_count: int
+    error_message: str | None = None
+    created_at: dt.datetime
+    completed_at: dt.datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class AcquisitionTaskDetailOut(AcquisitionTaskOut):
+    leads: list[LeadOut] = []
+
+
+class LeadResearchIn(BaseModel):
+    my_product: str | None = None
+    target_industry: str | None = None
+
+
+class BatchLeadIdsIn(BaseModel):
+    lead_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=200)
+    my_product: str | None = None
+    target_industry: str | None = None
+
+
+class OutreachPlanGenerateIn(BaseModel):
+    my_product: str | None = None
+
+
+class OutreachPlanUpdateIn(BaseModel):
+    email_subject: str | None = Field(default=None, min_length=1, max_length=500)
+    email_body: str | None = Field(default=None, min_length=1)
+    recommended_products_json: list[dict[str, Any]] | None = None
+    followup_steps_json: list[dict[str, Any]] | None = None
+    key_talking_points_json: list[str] | None = None
+    status: str | None = None
+

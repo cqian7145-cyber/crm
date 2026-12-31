@@ -1,465 +1,676 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
-  ArrowRight,
-  CalendarCheck,
+  AlertCircle,
   CheckCircle2,
-  ClipboardCheck,
-  FileSignature,
-  Filter,
-  MailCheck,
-  MessageSquareText,
-  Radar,
+  Circle,
+  Compass,
+  Loader2,
   RefreshCw,
-  Users,
+  Rocket,
+  Search,
+  Sparkles,
 } from "lucide-react";
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { api, type DashboardStats } from "@/lib/api";
-import { Badge, Button, Card } from "@/components/ui/primitives";
+  api,
+  type AcquisitionTask,
+  type AcquisitionTaskDetail,
+  type Lead,
+} from "@/lib/api";
+import { summarizeLeadContactStatus } from "@/lib/studio";
+import { LeadDetailDrawer, type LeadDrawerTab } from "@/components/LeadDetailDrawer";
+import { Badge, Button, Card, Input } from "@/components/ui/primitives";
 
-const FUNNEL_STAGES = [
-  { key: "SCRAPED", label: "已抓取", color: "#71717a" },
-  { key: "LOW_FIT", label: "ICP 拦截", color: "#a1a1aa" },
-  { key: "VERIFIED", label: "邮箱有效", color: "#059669" },
-  { key: "CONTACTED", label: "已发开发信", color: "#0284c7" },
-  { key: "REPLIED", label: "客户已回复", color: "#2563eb" },
-  { key: "SURVEYED", label: "已填调研", color: "#16a34a" },
-  { key: "MEETING_BOOKED", label: "已约会议", color: "#7c3aed" },
-  { key: "SAMPLE_CONFIRMED", label: "确认打样", color: "#d97706" },
-  { key: "DEAL_WON", label: "已成单", color: "#047857" },
-];
+const TARGET_COUNTS = [20, 50, 100, 200] as const;
 
-export default function DashboardPage() {
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
+export default function LeadStudioWorkbenchPage() {
+  const [countryMarket, setCountryMarket] = useState("Singapore");
+  const [targetIndustry, setTargetIndustry] = useState("Nail Salon & Beauty Supply");
+  const [myProduct, setMyProduct] = useState("UV Gel Polish OEM/Wholesale");
+  const [targetCount, setTargetCount] = useState<number>(20);
+  const [useGoogleMaps, setUseGoogleMaps] = useState(true);
+  const [useWebsiteCrawl, setUseWebsiteCrawl] = useState(true);
+  const [autoResearch, setAutoResearch] = useState(true);
+  const [autoGeneratePlans, setAutoGeneratePlans] = useState(false);
+
+  const [creating, setCreating] = useState(false);
+  const [batchBusy, setBatchBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
+  const [activeTask, setActiveTask] = useState<AcquisitionTaskDetail | null>(null);
+  const [recentTasks, setRecentTasks] = useState<AcquisitionTask[]>([]);
+  const [drawerLead, setDrawerLead] = useState<Lead | null>(null);
+  const [drawerTab, setDrawerTab] = useState<LeadDrawerTab>("research");
+
+  const loadTaskDetail = useCallback(async (taskId: string) => {
     try {
-      const data = await api.getDashboardStats();
-      setStats(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "加载看板失败");
-    } finally {
-      setLoading(false);
+      const detail = await api.getTaskDetail(taskId);
+      setActiveTask(detail);
+      return detail;
+    } catch {
+      return null;
     }
-  };
-
-  useEffect(() => {
-    void load();
   }, []);
 
-  const chartData = FUNNEL_STAGES.map((s) => ({
-    stage: s.label,
-    key: s.key,
-    count: stats?.funnel_counts[s.key] ?? 0,
-    color: s.color,
-  }));
+  const loadInitial = useCallback(async () => {
+    try {
+      const [settings, tasks] = await Promise.all([api.getSettings(), api.getTasks({ limit: 10 })]);
+      if (settings.default_product_desc) {
+        setMyProduct(settings.default_product_desc);
+      }
+      setRecentTasks(tasks);
+      if (tasks.length > 0) {
+        await loadTaskDetail(tasks[0].id);
+      } else {
+        setActiveTask(null);
+      }
+    } catch {
+      // Ignore transient load error
+    }
+  }, [loadTaskDetail]);
 
-  const maxStage = Math.max(1, ...chartData.map((d) => d.count));
+  useEffect(() => {
+    loadInitial();
+    const onTaskCreated = (ev: Event) => {
+      const task = (ev as CustomEvent<AcquisitionTask>).detail;
+      if (task?.id) {
+        loadTaskDetail(task.id);
+        api.getTasks({ limit: 10 }).then(setRecentTasks).catch(() => {});
+      }
+    };
+    window.addEventListener("b2b:task-created", onTaskCreated);
+    return () => window.removeEventListener("b2b:task-created", onTaskCreated);
+  }, [loadInitial, loadTaskDetail]);
+
+  // Poll active task while running
+  const isTaskRunning = Boolean(
+    activeTask &&
+      ["PENDING", "DISCOVERING", "RESEARCHING", "GENERATING_PLANS"].includes(activeTask.status)
+  );
+
+  useEffect(() => {
+    if (!isTaskRunning || !activeTask?.id) return;
+    const timer = setInterval(() => {
+      loadTaskDetail(activeTask.id);
+    }, 800);
+    return () => clearInterval(timer);
+  }, [isTaskRunning, activeTask?.id, loadTaskDetail]);
+
+  async function handleStartTask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!countryMarket.trim() || !targetIndustry.trim() || !myProduct.trim()) {
+      setError("请完整填写目标市场、目标行业与我的产品。");
+      return;
+    }
+    const sources: string[] = [];
+    if (useGoogleMaps) sources.push("google_maps");
+    if (useWebsiteCrawl) sources.push("website_crawl");
+    if (sources.length === 0) {
+      setError("请至少勾选一个真实可用数据源。");
+      return;
+    }
+
+    setCreating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await api.createTask({
+        country_market: countryMarket.trim(),
+        target_industry: targetIndustry.trim(),
+        my_product: myProduct.trim(),
+        target_count: targetCount,
+        sources,
+        auto_research: autoResearch,
+        auto_generate_plans: autoGeneratePlans,
+      });
+      setNotice(`已启动获客任务：${created.country_market} · ${created.target_industry}（目标 ${created.target_count} 家）`);
+      await loadTaskDetail(created.id);
+      const list = await api.getTasks({ limit: 10 });
+      setRecentTasks(list);
+      const refreshedSettings = await api.getSettings();
+      window.dispatchEvent(new CustomEvent("b2b:settings-updated", { detail: refreshedSettings }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "启动获客任务失败");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleBatchResearchTask() {
+    if (!activeTask) return;
+    setBatchBusy("research");
+    setError(null);
+    try {
+      await api.researchTask(activeTask.id);
+      await loadTaskDetail(activeTask.id);
+      setNotice("已完成本任务全部企业的官网分析、验邮与采购匹配度评分。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "批量研究失败");
+    } finally {
+      setBatchBusy(null);
+    }
+  }
+
+  async function handleBatchGeneratePlans() {
+    if (!activeTask) return;
+    setBatchBusy("plans");
+    setError(null);
+    try {
+      await api.generateTaskPlans(activeTask.id, 60);
+      await loadTaskDetail(activeTask.id);
+      setNotice("已为本任务高匹配客户批量生成个性化开发方案。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "批量生成开发方案失败");
+    } finally {
+      setBatchBusy(null);
+    }
+  }
+
+  const pipelineSteps = useMemo(() => {
+    const leads = activeTask?.leads || [];
+    const verifiedEmailsCount = leads.filter((l) =>
+      (l.email_verifications || []).some((ev) => ev.status === "VALID" && !ev.is_catch_all)
+    ).length;
+    const totalCheckedEmails = leads.filter((l) => (l.email_verifications || []).length > 0).length;
+    const reviewedPlansCount = leads.filter(
+      (l) => l.outreach_plan && l.outreach_plan.status !== "DRAFT"
+    ).length;
+    const st = activeTask?.status;
+
+    const discovered = activeTask?.discovered_count || 0;
+    const researched = activeTask?.researched_count || 0;
+    const qualified = activeTask?.qualified_count || 0;
+    const plans = activeTask?.plans_generated_count || 0;
+
+    return [
+      {
+        title: "发现目标企业",
+        countText: `${discovered} 家`,
+        state:
+          st === "DISCOVERING"
+            ? "active"
+            : discovered > 0
+            ? "done"
+            : "idle",
+      },
+      {
+        title: "提取与验证联系方式",
+        countText: `${verifiedEmailsCount} 有效 / ${totalCheckedEmails} 已验`,
+        state:
+          st === "RESEARCHING"
+            ? "active"
+            : totalCheckedEmails > 0 || researched > 0
+            ? "done"
+            : "idle",
+      },
+      {
+        title: "官网分析与去重",
+        countText: `${researched} 家已分析`,
+        state:
+          st === "RESEARCHING"
+            ? "active"
+            : researched > 0
+            ? "done"
+            : "idle",
+      },
+      {
+        title: "AI 采购匹配度评分",
+        countText: `${qualified} 家高匹配`,
+        state:
+          st === "RESEARCHING"
+            ? "active"
+            : researched > 0
+            ? "done"
+            : "idle",
+      },
+      {
+        title: "生成开发方案",
+        countText: `${plans} 份方案`,
+        state:
+          st === "GENERATING_PLANS"
+            ? "active"
+            : plans > 0
+            ? "done"
+            : "idle",
+      },
+      {
+        title: "人工审核跟进",
+        countText: `${reviewedPlansCount} 已修订 / ${plans} 待跟进`,
+        state: reviewedPlansCount > 0 ? "done" : plans > 0 ? "active" : "idle",
+      },
+    ] as const;
+  }, [activeTask]);
+
+  function openLeadDrawer(lead: Lead, tab: LeadDrawerTab = "research") {
+    setDrawerLead(lead);
+    setDrawerTab(tab);
+  }
+
+  function handleLeadUpdated(updated: Lead) {
+    setDrawerLead(updated);
+    setActiveTask((prev) => {
+      if (!prev) return prev;
+      const nextLeads = prev.leads.map((l) => (l.id === updated.id ? updated : l));
+      return {
+        ...prev,
+        leads: nextLeads,
+        researched_count: nextLeads.filter((l) => l.ai_enrichment !== null).length,
+        qualified_count: nextLeads.filter((l) => (l.icp_score ?? 0) >= 70).length,
+        plans_generated_count: nextLeads.filter((l) => Boolean(l.outreach_plan)).length,
+      };
+    });
+  }
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      {/* Page Title */}
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-950">漏斗总览看板</h1>
+          <h1 className="text-lg font-semibold tracking-tight text-zinc-900">B2B 智能获客工作台</h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            意图雷达 + 地图抓取 → ICP 0-100 门控 → 邮箱验真 → Email/WA 触达 → 调研与 Cal.com 会议预约闭环
+            一键找客户 → 一键研究客户 → 一键生成个性化开发方案，无需终端与手动导入 CSV
           </p>
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          刷新数据
-        </Button>
-      </div>
-
-      {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-          API 连接异常：{error}
-        </div>
-      )}
-
-      {stats && stats.circuit_breaker_alerts_count > 0 && (
-        <div
-          id="circuit-breaker-alert-banner"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 flex items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <div className="text-xs font-semibold text-red-900">
-                发件箱熔断告警：{stats.circuit_breaker_alerts_count} 个副域名邮箱已自动暂停（PAUSED_ERROR）
-              </div>
-              <div className="text-[11px] text-red-700">
-                {stats.paused_error_accounts
-                  .map(
-                    (a) =>
-                      `${a.email}（连错 ${a.consecutive_errors} 次 / 今日退信 ${a.bounces_today} 封${a.last_error ? `：${a.last_error}` : ""}）`
-                  )
-                  .join("；")}
-              </div>
-            </div>
-          </div>
-          <Link href="/campaigns">
-            <Button variant="destructive" size="sm">
-              立即处理
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      {stats && stats.pending_drafts_count > 0 && (
-        <div
-          id="pending-drafts-banner"
-          className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 flex items-center justify-between gap-4"
-        >
-          <div className="flex items-center gap-2.5">
-            <MessageSquareText className="h-4 w-4 text-emerald-700 shrink-0" />
-            <div className="space-y-0.5">
-              <div className="text-xs font-semibold text-emerald-950">
-                待审核 AI 回复草稿：{stats.pending_drafts_count} 封（Human-in-the-loop 审核后发送）
-              </div>
-              <div className="text-[11px] text-emerald-800">
-                INTERESTED: {stats.replies_by_category.INTERESTED} · OBJECTION:{" "}
-                {stats.replies_by_category.OBJECTION} · OOO: {stats.replies_by_category.OOO} ·
-                UNSUBSCRIBE: {stats.replies_by_category.UNSUBSCRIBE}
-              </div>
-            </div>
-          </div>
-          <Link href="/inbox">
-            <Button size="sm">
-              前往审核发送
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <Link href="/signals" className="block group">
-          <Card className="p-4 h-full border-violet-200/80 bg-violet-50/30 group-hover:border-violet-400 transition-colors">
-            <div className="flex items-center justify-between text-violet-900 text-xs font-medium">
-              <span>高意图信号（待处理）</span>
-              <Radar className="h-3.5 w-3.5 text-violet-700" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-              <span className="text-2xl font-semibold tracking-tight text-violet-950">
-                {stats?.high_intent_signals_new_count ?? "—"}
-              </span>
-              <span className="text-[11px] text-violet-700">条 ≥50 分</span>
-            </div>
-            <div className="mt-1 text-[11px] text-zinc-600 flex items-center justify-between">
-              <span>全部待处理：{stats?.total_new_signals_count ?? 0}</span>
-              <span className="text-violet-700 group-hover:underline">进入雷达 →</span>
-            </div>
-          </Card>
-        </Link>
-
-        <Link href="/inbox?tab=MEETINGS" className="block group">
-          <Card className="p-4 h-full border-emerald-200/80 bg-emerald-50/30 group-hover:border-emerald-400 transition-colors">
-            <div className="flex items-center justify-between text-emerald-900 text-xs font-medium">
-              <span>已预约会议（Cal.com）</span>
-              <CalendarCheck className="h-3.5 w-3.5 text-emerald-700" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-              <span className="text-2xl font-semibold tracking-tight text-emerald-950">
-                {stats?.meetings_booked_count ?? "—"}
-              </span>
-              <span className="text-[11px] text-emerald-700">场有效预约</span>
-            </div>
-            <div className="mt-1 text-[11px] text-zinc-600 flex items-center justify-between">
-              <span>
-                {stats && stats.meetings_cancelled_attention_count > 0
-                  ? `${stats.meetings_cancelled_attention_count} 场取消待人工跟进`
-                  : "预约后自动停发双通道催促"}
-              </span>
-              <span className="text-emerald-700 group-hover:underline">查看日程 →</span>
-            </div>
-          </Card>
-        </Link>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-zinc-500 text-xs">
-            <span>总线索数</span>
-            <Users className="h-3.5 w-3.5" />
-          </div>
-          <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">
-            {stats?.total_leads ?? "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-zinc-500">
-            待清洗 SCRAPED：{stats?.funnel_counts.SCRAPED ?? 0}
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-zinc-500 text-xs">
-            <span>ICP 通过率 / 低分拦截</span>
-            <Filter className="h-3.5 w-3.5 text-amber-600" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-semibold tracking-tight">
-              {stats ? `${stats.icp_pass_rate}%` : "—"}
-            </span>
-            <span className="text-xs text-zinc-400">/</span>
-            <span className="text-base font-medium text-amber-700">
-              {stats?.low_fit_count ?? 0} 拦截
-            </span>
-          </div>
-          <div className="mt-1 text-[11px] text-zinc-500">
-            已评分线索：{stats?.icp_scored_count ?? 0}（省去无效 SMTP）
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-zinc-500 text-xs">
-            <span>已验证有效邮箱</span>
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-          </div>
-          <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-emerald-700">
-            {stats?.valid_verified_leads ?? "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-zinc-500">
-            严格剔除 catch-all 与一次性邮箱
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-zinc-500 text-xs">
-            <span>邮件送达率 / 回复率</span>
-            <MailCheck className="h-3.5 w-3.5 text-sky-600" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-semibold tracking-tight">
-              {stats ? `${stats.delivery_rate}%` : "—"}
-            </span>
-            <span className="text-xs text-zinc-400">/</span>
-            <span className="text-base font-medium text-sky-700">
-              {stats ? `${stats.reply_rate}%` : "—"}
-            </span>
-          </div>
-          <div className="mt-1 text-[11px] text-zinc-500">
-            累计发出：{stats?.emails_sent ?? 0} · 队列中：{stats?.email_counts.QUEUED ?? 0}
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-zinc-500 text-xs">
-            <span>待审核草稿 / 调研回收</span>
-            <ClipboardCheck className="h-3.5 w-3.5 text-emerald-600" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-            <Link
-              href="/inbox"
-              className="text-2xl font-semibold tracking-tight text-emerald-700 hover:underline"
+        {recentTasks.length > 1 && (
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-zinc-500">切换近期任务：</span>
+            <select
+              className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800"
+              value={activeTask?.id || ""}
+              onChange={(e) => {
+                if (e.target.value) loadTaskDetail(e.target.value);
+              }}
             >
-              {stats?.pending_drafts_count ?? 0}
-            </Link>
-            <span className="text-xs text-zinc-400">草稿 /</span>
-            <span className="text-base font-medium text-zinc-800">
-              {stats?.survey_responses_count ?? 0} 问卷
-            </span>
+              {recentTasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.is_demo ? "[演示] " : "[真实] "}
+                  {t.country_market} · {t.target_industry}（{t.discovered_count} 家）
+                </option>
+              ))}
+            </select>
           </div>
-          <div className="mt-1 text-[11px] text-zinc-500">
-            问卷回收率：{stats ? `${stats.survey_response_rate}%` : "—"}
-          </div>
-        </Card>
-
-        <Link href="/campaigns?tab=waterfall" className="block group">
-          <Card className="p-4 h-full border-amber-200/80 bg-amber-50/25 group-hover:border-amber-400 transition-colors">
-            <div className="flex items-center justify-between text-amber-900 text-xs font-medium">
-              <span>本月决策人补全花费</span>
-              <Filter className="h-3.5 w-3.5 text-amber-700" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-              <span className="text-2xl font-semibold tracking-tight text-zinc-950">
-                ${(stats?.waterfall_month_spend_usd ?? 0).toFixed(3)}
-              </span>
-              <span className="text-[11px] text-zinc-500">
-                / ${(stats?.waterfall_monthly_budget_usd ?? 50).toFixed(0)}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-zinc-600 flex items-center justify-between gap-1">
-              <span>
-                缓存省费 {stats?.waterfall_cache_hits_saved ?? 0} 次 · CPA{" "}
-                {stats?.waterfall_cpa_usd !== null && stats?.waterfall_cpa_usd !== undefined
-                  ? `$${stats.waterfall_cpa_usd.toFixed(3)}`
-                  : "—"}
-              </span>
-              <span className="text-amber-800 group-hover:underline shrink-0">账本 →</span>
-            </div>
-          </Card>
-        </Link>
+        )}
       </div>
 
-      {/* V3.2 Deal Closing & DocuSeal E-Sign Compact KPI Strip */}
-      <Link href="/deals" className="block group">
-        <Card className="p-4 border-emerald-200/90 bg-gradient-to-r from-emerald-50/40 via-white to-white group-hover:border-emerald-400 transition-colors">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-md bg-emerald-700 text-white flex items-center justify-center shrink-0">
-                <FileSignature className="h-4 w-4" />
+      {/* 1. Core Create Acquisition Task Card */}
+      <Card className="p-5">
+        <form onSubmit={handleStartTask} className="space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <div className="h-7 w-7 rounded-md bg-zinc-900 text-white flex items-center justify-center">
+                <Compass className="h-4 w-4" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-zinc-950">
-                  DocuSeal 协议签署与成交闭环（V3.2）
-                </div>
-                <div className="text-[11px] text-zinc-500">
-                  样品协议 / 正式 PI 动态签发 → Webhook 自动推进并停发跟进
-                </div>
+                <h2 className="text-sm font-semibold text-zinc-900">创建获客任务</h2>
+                <p className="text-[11px] text-zinc-500">
+                  输入市场、行业与产品，一键自动采集企业、验邮并输出采购匹配度报告
+                </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-6 tabular-nums">
-              <div>
-                <div className="text-[10px] text-zinc-500">待签署单据</div>
-                <div className="text-lg font-semibold text-amber-700">
-                  {stats?.pending_signatures_count ?? 0}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-zinc-500">已确认打样 (SAMPLE_CONFIRMED)</div>
-                <div className="text-lg font-semibold text-sky-700">
-                  {stats?.sample_confirmed_count ?? 0}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-zinc-500">已成单 (DEAL_WON)</div>
-                <div className="text-lg font-semibold text-emerald-700">
-                  {stats?.deal_won_count ?? 0}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-zinc-500">累计已签金额 (USD)</div>
-                <div className="text-lg font-semibold font-mono text-emerald-950">
-                  ${(stats?.signed_deal_value_usd ?? 0).toLocaleString("en-US", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </div>
-              </div>
-              <span className="text-xs font-medium text-emerald-800 group-hover:underline">
-                协议与签单 →
-              </span>
-            </div>
+            <Button type="submit" size="lg" disabled={creating}>
+              {creating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Rocket className="h-4 w-4" />
+              )}
+              {creating ? "正在启动采集..." : "一键找客户"}
+            </Button>
           </div>
-        </Card>
-      </Link>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="p-4 lg:col-span-2">
-          <div className="flex items-center justify-between mb-3">
+          {error && (
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {notice && (
+            <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
-              <h2 className="text-sm font-semibold">漏斗阶段转化分布</h2>
-              <p className="text-[11px] text-zinc-500">含 V2.0 ICP 低分拦截归档（LOW_FIT）</p>
-            </div>
-            <Link href="/leads" className="text-xs text-zinc-600 hover:text-zinc-950 underline">
-              进入线索清洗表
-            </Link>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" vertical={false} />
-                <XAxis dataKey="stage" tick={{ fontSize: 11, fill: "#52525b" }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#71717a" }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  cursor={{ fill: "#f4f4f5" }}
-                  contentStyle={{
-                    fontSize: "12px",
-                    borderRadius: "6px",
-                    border: "1px solid #e4e4e7",
-                  }}
-                />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                  {chartData.map((entry) => (
-                    <Cell key={entry.key} fill={entry.color} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-
-        <Card className="p-4 flex flex-col justify-between">
-          <div>
-            <h2 className="text-sm font-semibold">阶段转化与 AI 回信分类</h2>
-            <p className="text-[11px] text-zinc-500 mb-3">实时漏斗与 IMAP 4 分类统计</p>
-            <div className="space-y-2.5">
-              {chartData.map((row) => {
-                const pct = Math.round((row.count / maxStage) * 100);
-                return (
-                  <div key={row.key} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-700 font-medium">{row.stage}</span>
-                      <span className="tabular-nums text-zinc-600">{row.count}</span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${pct}%`, backgroundColor: row.color }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+              <label htmlFor="country-market-input" className="block text-xs font-medium text-zinc-700 mb-1">
+                目标国家 / 市场
+              </label>
+              <Input
+                id="country-market-input"
+                value={countryMarket}
+                onChange={(e) => setCountryMarket(e.target.value)}
+                placeholder="例如：Singapore / USA / Germany"
+              />
             </div>
 
-            {stats && (
-              <div className="mt-4 pt-3 border-t border-zinc-100 grid grid-cols-2 gap-1.5 text-[11px]">
-                <div className="flex items-center justify-between rounded bg-emerald-50/70 px-2 py-1">
-                  <span className="text-emerald-800">INTERESTED</span>
-                  <strong className="tabular-nums text-emerald-900">
-                    {stats.replies_by_category.INTERESTED}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between rounded bg-amber-50/70 px-2 py-1">
-                  <span className="text-amber-800">OBJECTION</span>
-                  <strong className="tabular-nums text-amber-900">
-                    {stats.replies_by_category.OBJECTION}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between rounded bg-sky-50/70 px-2 py-1">
-                  <span className="text-sky-800">OOO 顺延</span>
-                  <strong className="tabular-nums text-sky-900">{stats.replies_by_category.OOO}</strong>
-                </div>
-                <div className="flex items-center justify-between rounded bg-red-50/70 px-2 py-1">
-                  <span className="text-red-800">UNSUB</span>
-                  <strong className="tabular-nums text-red-900">
-                    {stats.replies_by_category.UNSUBSCRIBE}
-                  </strong>
-                </div>
+            <div>
+              <label htmlFor="target-industry-input" className="block text-xs font-medium text-zinc-700 mb-1">
+                目标客户 / 行业
+              </label>
+              <Input
+                id="target-industry-input"
+                value={targetIndustry}
+                onChange={(e) => setTargetIndustry(e.target.value)}
+                placeholder="例如：Nail Salon & Beauty Supply"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="my-product-input" className="block text-xs font-medium text-zinc-700 mb-1">
+                我的产品
+              </label>
+              <Input
+                id="my-product-input"
+                value={myProduct}
+                onChange={(e) => setMyProduct(e.target.value)}
+                placeholder="例如：UV Gel Polish Wholesale"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">目标数量</label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {TARGET_COUNTS.map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setTargetCount(cnt)}
+                    className={`h-8 rounded-md border text-xs font-medium transition-colors ${
+                      targetCount === cnt
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {cnt}
+                  </button>
+                ))}
               </div>
-            )}
+            </div>
           </div>
 
-          <div className="pt-4 mt-4 border-t border-zinc-100 flex items-center justify-between">
-            <Badge variant={stats && stats.circuit_breaker_alerts_count > 0 ? "danger" : "success"}>
-              {stats && stats.circuit_breaker_alerts_count > 0
-                ? `${stats.circuit_breaker_alerts_count} 账号熔断`
-                : "发件箱健康运行"}
-            </Badge>
-            <Link href="/inbox" className="text-xs font-medium text-zinc-900 hover:underline">
-              查看智能收件箱 →
-            </Link>
+          {/* Data Sources & Automation Toggles */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-100 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] font-medium text-zinc-500">采集数据源：</span>
+              <label className="inline-flex items-center gap-1.5 text-zinc-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useGoogleMaps}
+                  onChange={(e) => setUseGoogleMaps(e.target.checked)}
+                  className="rounded border-zinc-300"
+                />
+                <span>Google Maps / Places 真实企业搜索</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-zinc-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useWebsiteCrawl}
+                  onChange={(e) => setUseWebsiteCrawl(e.target.checked)}
+                  className="rounded border-zinc-300"
+                />
+                <span>企业官网深度抓取与验邮</span>
+              </label>
+
+              {/* Explicitly disabled upcoming sources — never fake toggles */}
+              <label
+                className="inline-flex items-center gap-1.5 text-zinc-400 cursor-not-allowed select-none"
+                title="尚未接入，敬请期待"
+              >
+                <input type="checkbox" disabled checked={false} className="rounded border-zinc-200" />
+                <span>行业黄页 / 展会 / 协会</span>
+                <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-400 border border-zinc-200">
+                  即将支持
+                </span>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <label className="inline-flex items-center gap-1.5 text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoResearch}
+                  onChange={(e) => setAutoResearch(e.target.checked)}
+                  className="rounded border-zinc-300"
+                />
+                <span>自动研究客户与验邮</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoGeneratePlans}
+                  onChange={(e) => setAutoGeneratePlans(e.target.checked)}
+                  className="rounded border-zinc-300"
+                />
+                <span>自动生成高匹配开发方案</span>
+              </label>
+            </div>
           </div>
-        </Card>
-      </div>
+        </form>
+      </Card>
+
+      {/* 2. 6-Step Visual Progress Bar */}
+      <Card className="p-4 space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-semibold text-zinc-900">6 步获客执行流水线</h2>
+            {activeTask && (
+              <Badge
+                variant={
+                  activeTask.status === "COMPLETED"
+                    ? "success"
+                    : activeTask.status === "FAILED"
+                    ? "danger"
+                    : "info"
+                }
+              >
+                {activeTask.status === "COMPLETED"
+                  ? "已完成"
+                  : activeTask.status === "FAILED"
+                  ? "执行失败"
+                  : "执行中..."}
+              </Badge>
+            )}
+            {activeTask?.is_demo && <Badge variant="warning">演示任务</Badge>}
+          </div>
+          <div className="text-[11px] text-zinc-500">
+            {activeTask ? activeTask.current_step : "点击上方「一键找客户」启动您的首个获客流水线"}
+          </div>
+        </div>
+
+        {activeTask?.error_message && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            错误详情：{activeTask.error_message}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+          {pipelineSteps.map((step, idx) => (
+            <div
+              key={step.title}
+              className={`rounded-lg border p-3 transition-all ${
+                step.state === "done"
+                  ? "border-emerald-200 bg-emerald-50/60"
+                  : step.state === "active"
+                  ? "border-sky-300 bg-sky-50/70 shadow-sm"
+                  : "border-zinc-200 bg-zinc-50/50"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-zinc-400">STEP {idx + 1}</span>
+                {step.state === "done" ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                ) : step.state === "active" ? (
+                  <Loader2 className="h-3.5 w-3.5 text-sky-600 animate-spin" />
+                ) : (
+                  <Circle className="h-3.5 w-3.5 text-zinc-300" />
+                )}
+              </div>
+              <div className="mt-1.5 text-xs font-medium text-zinc-900">{step.title}</div>
+              <div className="mt-0.5 text-[11px] tabular-nums text-zinc-600">{step.countText}</div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* 3. Current Task Results Concise Table */}
+      <Card className="overflow-hidden">
+        <div className="px-4 py-3 border-b border-zinc-200 flex items-center justify-between flex-wrap gap-2 bg-zinc-50/60">
+          <div>
+            <h2 className="text-xs font-semibold text-zinc-900">
+              本次任务客户产出
+              {activeTask ? `（${activeTask.leads.length} 家 · ${activeTask.country_market} / ${activeTask.target_industry}）` : ""}
+            </h2>
+            <p className="text-[11px] text-zinc-500">
+              点击任意企业打开统一详情抽屉，查看官网研究报告、Go 验邮状态与可编辑开发方案
+            </p>
+          </div>
+          {activeTask && activeTask.leads.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleBatchResearchTask}
+                disabled={batchBusy !== null || isTaskRunning}
+              >
+                {batchBusy === "research" ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" />
+                )}
+                一键研究本任务全部
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleBatchGeneratePlans}
+                disabled={batchBusy !== null || isTaskRunning}
+              >
+                {batchBusy === "plans" ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                批量生成高匹配开发方案
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {!activeTask || activeTask.leads.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <Compass className="h-8 w-8 text-zinc-300 mx-auto" />
+            <div className="text-sm font-medium text-zinc-700">
+              {isTaskRunning ? "正在采集并入库目标企业，请稍候..." : "还没有获客任务产出"}
+            </div>
+            <p className="text-xs text-zinc-500">
+              在上方输入国家、行业和你的产品，点击「一键找客户」即可在几秒内看到结构化客户列表。
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-zinc-200 bg-zinc-50/40 text-[11px] font-medium text-zinc-500">
+                  <th className="py-2.5 px-4">企业</th>
+                  <th className="py-2.5 px-3">匹配度</th>
+                  <th className="py-2.5 px-3">客户类型</th>
+                  <th className="py-2.5 px-3">联系方式状态</th>
+                  <th className="py-2.5 px-3">推荐动作</th>
+                  <th className="py-2.5 px-4 text-right">快捷操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 text-xs">
+                {activeTask.leads.map((lead) => {
+                  const contactSummary = summarizeLeadContactStatus(lead);
+                  const score = lead.icp_score;
+                  return (
+                    <tr
+                      key={lead.id}
+                      onClick={() => openLeadDrawer(lead, "research")}
+                      className="hover:bg-zinc-50/90 cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-zinc-900 flex items-center gap-1.5">
+                          <span>{lead.company_name}</span>
+                          {lead.outreach_plan && <Badge variant="info">已有方案</Badge>}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                          {[lead.city, lead.country].filter(Boolean).join(", ")}
+                          {lead.website_url ? ` · ${lead.website_url.replace(/^https?:\/\//, "")}` : " · 无官网"}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        {score !== null && score !== undefined ? (
+                          <Badge
+                            variant={score >= 75 ? "success" : score >= 55 ? "warning" : "neutral"}
+                            className="tabular-nums font-semibold"
+                          >
+                            {score} / 100
+                          </Badge>
+                        ) : (
+                          <span className="text-[11px] text-zinc-400">待研究</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="text-zinc-700">{lead.customer_type || lead.category || "待识别"}</span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-col gap-0.5 items-start">
+                          <Badge variant={contactSummary.variant}>{contactSummary.label}</Badge>
+                          <span className="text-[10px] text-zinc-400 font-mono truncate max-w-[180px]">
+                            {contactSummary.sub}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        {lead.recommended_action ? (
+                          <Badge variant="neutral">{lead.recommended_action}</Badge>
+                        ) : (
+                          <span className="text-[11px] text-zinc-400">-</span>
+                        )}
+                      </td>
+                      <td
+                        className="py-3 px-4 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openLeadDrawer(lead, "research")}
+                          >
+                            研究报告
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openLeadDrawer(lead, "plan")}
+                          >
+                            开发方案
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <LeadDetailDrawer
+        lead={drawerLead}
+        initialTab={drawerTab}
+        myProductContext={activeTask?.my_product || myProduct}
+        onClose={() => setDrawerLead(null)}
+        onLeadUpdated={handleLeadUpdated}
+      />
     </div>
   );
 }

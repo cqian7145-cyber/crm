@@ -38,7 +38,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from b2b_core.database import Base
 from b2b_core.enums import (
     AccountHealthStatus,
+    AcquisitionTaskStatus,
     ContactRoleCategory,
+    DiscoveryProviderType,
     DraftStatus,
     ESignDocType,
     ESignDocumentStatus,
@@ -52,13 +54,16 @@ from b2b_core.enums import (
     KnowledgeChunkType,
     KnowledgeDocumentStatus,
     KnowledgeFileType,
+    LLMProvider,
     LeadSource,
     LeadStatus,
     LookupOutcome,
     MeetingStatus,
+    OutreachPlanStatus,
     ParserEngine,
     ProviderBillingMode,
     ReplyCategory,
+    RuntimeMode,
     SequenceStatus,
     SuppressionReason,
     WADirection,
@@ -183,7 +188,32 @@ class Lead(TimestampMixin, Base):
     deal_currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD", server_default="USD")
     won_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
+    # P0 B2B Lead Studio Fields
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("acquisition_tasks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    is_demo: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+        index=True,
+    )
+    customer_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recommended_action: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # Relationships
+    task: Mapped[AcquisitionTask | None] = relationship(back_populates="leads")
+    outreach_plan: Mapped[OutreachPlan | None] = relationship(
+        back_populates="lead",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     email_verifications: Mapped[list[EmailVerification]] = relationship(
         back_populates="lead",
         cascade="all, delete-orphan",
@@ -1606,3 +1636,197 @@ class ESignWebhookEvent(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+
+
+class SystemSettings(Base):
+    __tablename__ = "system_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_system_settings_singleton"),
+        CheckConstraint("runtime_mode IN ('DEMO','LIVE')", name="ck_system_settings_runtime_mode"),
+        CheckConstraint(
+            "llm_provider IN ('deepseek','gemini','openai_compatible')",
+            name="ck_system_settings_llm_provider",
+        ),
+        CheckConstraint(
+            "discovery_provider IN ('gosom','serper_places','google_places')",
+            name="ck_system_settings_discovery_provider",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=1)
+    runtime_mode: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=RuntimeMode.DEMO.value,
+        server_default=RuntimeMode.DEMO.value,
+    )
+    onboarding_completed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    llm_provider: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=LLMProvider.DEEPSEEK.value,
+        server_default=LLMProvider.DEEPSEEK.value,
+    )
+    llm_base_url: Mapped[str] = mapped_column(
+        String(512),
+        nullable=False,
+        default="https://api.deepseek.com/v1",
+        server_default="https://api.deepseek.com/v1",
+    )
+    llm_model: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="deepseek-chat",
+        server_default="deepseek-chat",
+    )
+    llm_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    discovery_provider: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=DiscoveryProviderType.SERPER_PLACES.value,
+        server_default=DiscoveryProviderType.SERPER_PLACES.value,
+    )
+    discovery_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    default_product_desc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class AcquisitionTask(Base):
+    __tablename__ = "acquisition_tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING','DISCOVERING','RESEARCHING','GENERATING_PLANS','COMPLETED','FAILED')",
+            name="ck_acquisition_tasks_status",
+        ),
+        CheckConstraint(
+            "target_count >= 1 AND target_count <= 500",
+            name="ck_acquisition_tasks_target_count",
+        ),
+        CheckConstraint("discovered_count >= 0", name="ck_acquisition_tasks_discovered_nonneg"),
+        CheckConstraint("researched_count >= 0", name="ck_acquisition_tasks_researched_nonneg"),
+        CheckConstraint("qualified_count >= 0", name="ck_acquisition_tasks_qualified_nonneg"),
+        CheckConstraint("plans_generated_count >= 0", name="ck_acquisition_tasks_plans_nonneg"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    is_demo: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+        index=True,
+    )
+    country_market: Mapped[str] = mapped_column(String(128), nullable=False)
+    target_industry: Mapped[str] = mapped_column(String(255), nullable=False)
+    my_product: Mapped[str] = mapped_column(Text, nullable=False)
+    target_count: Mapped[int] = mapped_column(Integer, nullable=False, default=20, server_default="20")
+    sources_json: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=AcquisitionTaskStatus.PENDING.value,
+        server_default=AcquisitionTaskStatus.PENDING.value,
+        index=True,
+    )
+    current_step: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default=AcquisitionTaskStatus.PENDING.value,
+        server_default=AcquisitionTaskStatus.PENDING.value,
+    )
+    discovered_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    researched_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    qualified_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    plans_generated_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        index=True,
+    )
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    leads: Mapped[list[Lead]] = relationship(back_populates="task")
+    outreach_plans: Mapped[list[OutreachPlan]] = relationship(back_populates="task")
+
+
+class OutreachPlan(TimestampMixin, Base):
+    __tablename__ = "outreach_plans"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('DRAFT','REVIEWED','QUEUED_OR_SENT')",
+            name="ck_outreach_plans_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    lead_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("leads.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("acquisition_tasks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    email_subject: Mapped[str] = mapped_column(Text, nullable=False)
+    email_body: Mapped[str] = mapped_column(Text, nullable=False)
+    recommended_products_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    followup_steps_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    key_talking_points_json: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=OutreachPlanStatus.DRAFT.value,
+        server_default=OutreachPlanStatus.DRAFT.value,
+        index=True,
+    )
+
+    lead: Mapped[Lead] = relationship(back_populates="outreach_plan")
+    task: Mapped[AcquisitionTask | None] = relationship(back_populates="outreach_plans")
+

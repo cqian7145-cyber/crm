@@ -17,7 +17,9 @@ from api.routers import (
     knowledge,
     leads,
     replies,
+    settings as settings_router,
     suppression,
+    tasks,
     waterfall,
     webhooks,
     whatsapp,
@@ -26,8 +28,8 @@ from api.routers import (
 settings = get_settings()
 
 app = FastAPI(
-    title="Cross-Border B2B Outbound Workbench API",
-    version="0.3.2",
+    title="B2B Lead Studio API",
+    version="0.4.0",
 )
 
 app.add_middleware(
@@ -38,6 +40,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(settings_router.router)
+app.include_router(tasks.router)
 app.include_router(dashboard.router)
 app.include_router(leads.router)
 app.include_router(accounts.router)

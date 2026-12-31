@@ -41,6 +41,155 @@ export interface AIEnrichment {
   icebreaker: string | null;
   icebreaker_edited: boolean;
   llm_model: string | null;
+  raw_llm_json?: {
+    business_summary?: string;
+    customer_type?: string;
+    recommended_action?: string;
+    my_product_context?: string;
+    target_industry_context?: string;
+    [key: string]: unknown;
+  } | null;
+}
+
+export interface RecommendedProductItem {
+  item_name: string;
+  angle: string;
+  suggested_moq_or_offer: string;
+}
+
+export interface FollowupStepItem {
+  day_offset: number;
+  channel: string;
+  objective: string;
+  message_draft: string;
+}
+
+export interface OutreachPlan {
+  id: string;
+  lead_id: string;
+  task_id: string | null;
+  email_subject: string;
+  email_body: string;
+  recommended_products_json: RecommendedProductItem[];
+  followup_steps_json: FollowupStepItem[];
+  key_talking_points_json: string[];
+  status: "DRAFT" | "REVIEWED" | "QUEUED_OR_SENT";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SystemSettings {
+  id: number;
+  runtime_mode: "DEMO" | "LIVE";
+  onboarding_completed: boolean;
+  llm_provider: "deepseek" | "gemini" | "openai_compatible";
+  llm_base_url: string;
+  llm_model: string;
+  llm_api_key_masked: string | null;
+  llm_is_configured: boolean;
+  discovery_provider: "gosom" | "serper_places" | "google_places";
+  discovery_api_key_masked: string | null;
+  discovery_is_configured: boolean;
+  default_product_desc: string | null;
+  demo_leads_count: number;
+  demo_tasks_count: number;
+  updated_at: string;
+}
+
+export interface ConnectionCheckResult {
+  target: string;
+  ok: boolean;
+  latency_ms: number;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export interface ConnectionTestResponse {
+  target: string;
+  all_ok: boolean;
+  live_ready: boolean;
+  checks: Record<string, ConnectionCheckResult>;
+}
+
+export interface AcquisitionTask {
+  id: string;
+  is_demo: boolean;
+  country_market: string;
+  target_industry: string;
+  my_product: string;
+  target_count: number;
+  sources_json: string[];
+  status: "PENDING" | "DISCOVERING" | "RESEARCHING" | "GENERATING_PLANS" | "COMPLETED" | "FAILED";
+  current_step: string;
+  discovered_count: number;
+  researched_count: number;
+  qualified_count: number;
+  plans_generated_count: number;
+  error_message: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AcquisitionTaskDetail extends AcquisitionTask {
+  leads: Lead[];
+}
+
+export interface EmailLogItem {
+  id: string;
+  lead_id: string;
+  step_number: number;
+  recipient_email: string;
+  subject: string;
+  body_text: string;
+  scheduled_at: string;
+  sent_at: string | null;
+  status: string;
+  replied_at: string | null;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface LeadHistoryResponse {
+  lead_id: string;
+  email_logs: Array<{
+    id: string;
+    step_number: number;
+    recipient_email: string;
+    subject: string;
+    body_text: string;
+    status: string;
+    scheduled_at: string;
+    sent_at: string | null;
+    replied_at: string | null;
+    error_message: string | null;
+  }>;
+  replies: Array<{
+    id: string;
+    sender_email: string;
+    subject: string;
+    body_text: string;
+    ai_category: string;
+    ai_summary: string | null;
+    draft_status: string;
+    received_at: string;
+  }>;
+  surveys: Array<{
+    id: string;
+    purchase_volume: string | null;
+    pain_points: string | null;
+    budget_range: string | null;
+    submitted_at: string;
+  }>;
+  esign_documents: Array<{
+    id: string;
+    document_number: string;
+    doc_type: string;
+    status: string;
+    total_amount: number;
+    currency: string;
+    signing_url: string;
+    created_at: string;
+  }>;
 }
 
 export interface IntentSignalSummary {
@@ -160,9 +309,15 @@ export interface Lead {
   deal_value_usd?: number | null;
   deal_currency?: string;
   won_at?: string | null;
+  task_id?: string | null;
+  is_demo?: boolean;
+  customer_type?: string | null;
+  recommended_action?: string | null;
+  source_detail?: string | null;
   created_at: string;
   updated_at: string;
   ai_enrichment: AIEnrichment | null;
+  outreach_plan?: OutreachPlan | null;
   email_verifications: EmailVerification[];
   contacts?: LeadContact[];
   intent_signals: IntentSignalSummary[];
@@ -454,14 +609,164 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getDashboardStats: () => request<DashboardStats>("/api/dashboard/stats"),
 
-  getLeads: (params?: { status?: string; email_status?: string; q?: string }) => {
+  // P0 Settings & Connectivity
+  getSettings: () => request<SystemSettings>("/api/settings"),
+
+  updateSettings: (payload: {
+    runtime_mode?: "DEMO" | "LIVE";
+    onboarding_completed?: boolean;
+    llm_provider?: "deepseek" | "gemini" | "openai_compatible";
+    llm_base_url?: string;
+    llm_model?: string;
+    llm_api_key?: string;
+    clear_llm_api_key?: boolean;
+    discovery_provider?: "gosom" | "serper_places" | "google_places";
+    discovery_api_key?: string;
+    clear_discovery_api_key?: boolean;
+    default_product_desc?: string;
+  }) =>
+    request<SystemSettings>("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  testConnection: (target: "llm" | "discovery" | "email_verifier" | "all" = "all") =>
+    request<ConnectionTestResponse>("/api/settings/test-connection", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    }),
+
+  clearDemoData: () =>
+    request<{ deleted_demo_leads: number; deleted_demo_tasks: number; message: string }>(
+      "/api/dev/demo-data",
+      { method: "DELETE" }
+    ),
+
+  // P0 Acquisition Tasks
+  createTask: (payload: {
+    country_market: string;
+    target_industry: string;
+    my_product: string;
+    target_count: number;
+    sources?: string[];
+    auto_research?: boolean;
+    auto_generate_plans?: boolean;
+    sync?: boolean;
+  }) =>
+    request<AcquisitionTask>("/api/tasks", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getTasks: (params?: { is_demo?: boolean; include_demo?: boolean; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.is_demo !== undefined) sp.set("is_demo", String(params.is_demo));
+    if (params?.include_demo !== undefined) sp.set("include_demo", String(params.include_demo));
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return request<AcquisitionTask[]>(`/api/tasks${qs ? `?${qs}` : ""}`);
+  },
+
+  getTaskDetail: (taskId: string) => request<AcquisitionTaskDetail>(`/api/tasks/${taskId}`),
+
+  researchTask: (taskId: string, onlyUnresearched = false) =>
+    request<AcquisitionTask>(
+      `/api/tasks/${taskId}/research?only_unresearched=${onlyUnresearched ? "true" : "false"}`,
+      { method: "POST" }
+    ),
+
+  generateTaskPlans: (taskId: string, minScore = 0) =>
+    request<AcquisitionTask>(`/api/tasks/${taskId}/generate-plans?min_score=${minScore}`, {
+      method: "POST",
+    }),
+
+  // P0 Leads & Research & Outreach Plans
+  getLeads: (params?: {
+    status?: string;
+    email_status?: string;
+    q?: string;
+    is_demo?: boolean;
+    include_demo?: boolean;
+    task_id?: string;
+    min_score?: number;
+    customer_type?: string;
+    limit?: number;
+  }) => {
     const sp = new URLSearchParams();
     if (params?.status) sp.set("status", params.status);
     if (params?.email_status) sp.set("email_status", params.email_status);
     if (params?.q) sp.set("q", params.q);
+    if (params?.is_demo !== undefined) sp.set("is_demo", String(params.is_demo));
+    if (params?.include_demo !== undefined) sp.set("include_demo", String(params.include_demo));
+    if (params?.task_id) sp.set("task_id", params.task_id);
+    if (params?.min_score !== undefined) sp.set("min_score", String(params.min_score));
+    if (params?.customer_type) sp.set("customer_type", params.customer_type);
+    if (params?.limit) sp.set("limit", String(params.limit));
     const qs = sp.toString();
     return request<Lead[]>(`/api/leads${qs ? `?${qs}` : ""}`);
   },
+
+  getLead: (leadId: string) => request<Lead>(`/api/leads/${leadId}`),
+
+  researchLead: (leadId: string, payload?: { my_product?: string; target_industry?: string }) =>
+    request<Lead>(`/api/leads/${leadId}/research`, {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
+  batchResearchLeads: (leadIds: string[], myProduct?: string) =>
+    request<{ requested: number; researched: number; errors: Array<{ lead_id: string; error: string }> }>(
+      "/api/leads/batch-research",
+      {
+        method: "POST",
+        body: JSON.stringify({ lead_ids: leadIds, my_product: myProduct }),
+      }
+    ),
+
+  getOutreachPlan: (leadId: string) => request<OutreachPlan | null>(`/api/leads/${leadId}/outreach-plan`),
+
+  generateOutreachPlan: (leadId: string, myProduct?: string) =>
+    request<OutreachPlan>(`/api/leads/${leadId}/outreach-plan`, {
+      method: "POST",
+      body: JSON.stringify({ my_product: myProduct }),
+    }),
+
+  updateOutreachPlan: (
+    leadId: string,
+    payload: {
+      email_subject?: string;
+      email_body?: string;
+      recommended_products_json?: RecommendedProductItem[];
+      followup_steps_json?: FollowupStepItem[];
+      key_talking_points_json?: string[];
+      status?: "DRAFT" | "REVIEWED" | "QUEUED_OR_SENT";
+    }
+  ) =>
+    request<OutreachPlan>(`/api/leads/${leadId}/outreach-plan`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  pushOutreachPlanToQueue: (leadId: string) =>
+    request<{
+      queued: boolean;
+      requires_sending_account: boolean;
+      email_log_id?: string;
+      recipient_email?: string;
+      plan_status: string;
+      message: string;
+    }>(`/api/leads/${leadId}/outreach-plan/push-to-queue`, { method: "POST" }),
+
+  batchGenerateOutreachPlans: (leadIds: string[], myProduct?: string) =>
+    request<{ requested: number; generated: number; errors: Array<{ lead_id: string; error: string }> }>(
+      "/api/leads/batch-outreach-plans",
+      {
+        method: "POST",
+        body: JSON.stringify({ lead_ids: leadIds, my_product: myProduct }),
+      }
+    ),
+
+  getLeadHistory: (leadId: string) => request<LeadHistoryResponse>(`/api/leads/${leadId}/history`),
 
   importGosomCsv: (file: File) => {
     const fd = new FormData();
@@ -658,6 +963,15 @@ export const api = {
       "/api/mailer/dispatch-now?dry_run=true&ignore_timezone_window=true",
       { method: "POST" }
     ),
+
+  getEmailLogs: (params?: { lead_id?: string; status?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.lead_id) sp.set("lead_id", params.lead_id);
+    if (params?.status) sp.set("status", params.status);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return request<EmailLogItem[]>(`/api/email-logs${qs ? `?${qs}` : ""}`);
+  },
 
   getSuppressionList: () => request<SuppressionEntry[]>("/api/suppression-list"),
 

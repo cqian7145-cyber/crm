@@ -16,8 +16,19 @@ from enricher.email_extractor import ExtractedEmail, extract_emails_from_text
 
 logger = logging.getLogger(__name__)
 
-TARGET_SUBPAGE_KEYWORDS = ("contact", "about", "company", "who-we-are", "reach-us", "impressum")
-DEFAULT_FALLBACK_PATHS = ("/contact", "/about")
+TARGET_SUBPAGE_KEYWORDS = (
+    "contact",
+    "about",
+    "products",
+    "product",
+    "catalog",
+    "services",
+    "company",
+    "who-we-are",
+    "reach-us",
+    "impressum",
+)
+DEFAULT_FALLBACK_PATHS = ("/about", "/contact", "/products")
 
 
 @dataclass
@@ -163,7 +174,7 @@ async def _fetch_page_httpx(url: str, timeout_seconds: int) -> tuple[str, str]:
 
 
 def _mock_site_crawl(base_url: str) -> SiteCrawlResult:
-    """Deterministic local fixture for RFC 2606 .example.* test domains."""
+    """Deterministic local fixture for RFC 2606 .example.* and demo test domains."""
     parsed = urlparse(base_url)
     host = parsed.netloc.lower()
     slug = host.split(".")[0].replace("-", " ").title()
@@ -175,6 +186,25 @@ def _mock_site_crawl(base_url: str) -> SiteCrawlResult:
             f"Reach the author at hello@{host}.\n"
         )
         emails = [ExtractedEmail(email=f"hello@{host}", source_page=f"{base_url}/about")]
+    elif "catchall" in host:
+        md = (
+            f"# {slug}\n"
+            f"Commercial wholesale and multi-store buyer operating at {host}.\n"
+            f"Products: Regional distribution, retail supply, OEM private label programs.\n"
+            f"General inquiry inbox: info@{host}.\n"
+        )
+        emails = [ExtractedEmail(email=f"info@{host}", source_page=f"{base_url}/contact")]
+    elif any(k in host for k in ("nail", "beauty", "salon", "gel", "lash", "spa")):
+        md = (
+            f"# {slug}\n"
+            f"Professional nail studio, salon chain & beauty supply buyer operating at {host}.\n"
+            f"Main lines: UV gel polish sets, salon-grade manicure consumables, private-label nail care, retail display kits.\n"
+            f"Procurement contact: procurement@{host} | General: sales@{host}.\n"
+        )
+        emails = [
+            ExtractedEmail(email=f"procurement@{host}", source_page=f"{base_url}/contact"),
+            ExtractedEmail(email=f"sales@{host}", source_page=f"{base_url}/about"),
+        ]
     else:
         md = (
             f"# {slug}\n"
@@ -188,7 +218,7 @@ def _mock_site_crawl(base_url: str) -> SiteCrawlResult:
         ]
     return SiteCrawlResult(
         base_url=base_url,
-        crawled_urls=[base_url, f"{base_url}/about", f"{base_url}/contact"],
+        crawled_urls=[base_url, f"{base_url}/about", f"{base_url}/contact", f"{base_url}/products"],
         clean_markdown=md,
         extracted_emails=emails,
         used_crawl4ai=False,
@@ -197,7 +227,18 @@ def _mock_site_crawl(base_url: str) -> SiteCrawlResult:
 
 def _is_reserved_example_host(url: str) -> bool:
     host = urlparse(url).netloc.lower()
-    return host.endswith((".example.com", ".example.de", ".example.com.au", ".example.org", ".example.net", ".test"))
+    return host.endswith(
+        (
+            ".example.com",
+            ".example.de",
+            ".example.com.au",
+            ".example.org",
+            ".example.net",
+            ".example.sg",
+            ".demo.local",
+            ".test",
+        )
+    )
 
 
 async def crawl_website(
@@ -206,7 +247,7 @@ async def crawl_website(
     max_markdown_chars: int = 8000,
     prefer_crawl4ai: bool = True,
 ) -> SiteCrawlResult:
-    """Crawl homepage + discovered /contact and /about pages and extract clean Markdown & emails."""
+    """Crawl homepage + discovered /contact, /about, and /products pages and extract clean Markdown & emails."""
     base_url = normalize_url(url)
     if not base_url:
         return SiteCrawlResult(base_url="")
@@ -247,7 +288,7 @@ async def crawl_website(
         logger.error("Failed crawling homepage %s: %s", base_url, exc)
         return result
 
-    subpages = discover_contact_about_links(base_url, home_html, limit=2)
+    subpages = discover_contact_about_links(base_url, home_html, limit=3)
     for sub_url in subpages:
         try:
             sub_html, sub_md, used_c4a = await fetch(sub_url)

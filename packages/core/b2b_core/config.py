@@ -83,6 +83,13 @@ class Settings(BaseSettings):
     docuseal_webhook_secret: str = "change_me_docuseal_secret"
     esign_public_base_url: str = "http://localhost:3000"
 
+    # P0 B2B Lead Studio (settings encryption & discovery providers)
+    app_secret_key: str = "b2b-lead-studio-default-fernet-seed-change-in-prod"
+    serper_api_key: str = ""
+    google_places_api_key: str = ""
+    gosom_bin_path: str = "google-maps-scraper"
+    gosom_api_url: str = ""
+
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property

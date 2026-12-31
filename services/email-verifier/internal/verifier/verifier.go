@@ -91,7 +91,7 @@ func isReservedTestDomain(domain string) bool {
 	if d == "example.com" || d == "example.org" || d == "example.net" || d == "example.de" {
 		return true
 	}
-	for _, suffix := range []string{".example.com", ".example.org", ".example.net", ".example.de", ".example.com.au", ".test", ".local"} {
+	for _, suffix := range []string{".example.com", ".example.org", ".example.net", ".example.de", ".example.com.au", ".example.sg", ".test", ".local"} {
 		if strings.HasSuffix(d, suffix) {
 			return true
 		}

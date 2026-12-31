@@ -3,14 +3,14 @@ import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 
 export const metadata: Metadata = {
-  title: "B2B Outbound Workbench · 跨境主动获客与冷邮件工作台",
-  description: "轻量级、高转化率的跨境 B2B 主动获客、需求调研与冷邮件轮询营销工作台",
+  title: "B2B Lead Studio · 一键找客户 · 研究客户 · 生成开发方案",
+  description: "面向跨境 B2B 团队的一站式智能获客、企业深度研究与个性化开发方案工作台",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN">
-      <body className="font-sans">
+      <body className="font-sans antialiased">
         <AppShell>{children}</AppShell>
       </body>
     </html>

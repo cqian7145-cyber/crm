@@ -1,42 +1,70 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3,
-  BookOpen,
-  FileSignature,
-  Inbox,
-  Radar,
+  Compass,
+  FlaskConical,
+  LayoutDashboard,
+  Radio,
   Send,
+  Settings,
   ShieldCheck,
   Users,
 } from "lucide-react";
+import { api, type SystemSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { OnboardingModal } from "@/components/OnboardingModal";
 
 const NAV_ITEMS = [
-  { href: "/", label: "漏斗总览", sub: "Dashboard", icon: BarChart3 },
-  { href: "/signals", label: "意图雷达", sub: "Intent Signals", icon: Radar },
-  { href: "/leads", label: "线索清洗", sub: "Leads Pipeline", icon: Users },
-  { href: "/campaigns", label: "发件箱与序列", sub: "Campaigns", icon: Send },
-  { href: "/knowledge", label: "产品与报价库", sub: "Catalog & Pricing", icon: BookOpen },
-  { href: "/inbox", label: "高意向收件箱", sub: "Replies & Meetings", icon: Inbox },
-  { href: "/deals", label: "协议与签单", sub: "Deals & PI E-Sign", icon: FileSignature },
+  { href: "/", label: "工作台", sub: "找客户 · 研究 · 方案", icon: LayoutDashboard },
+  { href: "/discover", label: "客户发现", sub: "任务记录与数据源", icon: Compass },
+  { href: "/leads", label: "客户资产库", sub: "企业列表与详情抽屉", icon: Users },
+  { href: "/outreach", label: "AI 营销中心", sub: "发信队列与回复审核", icon: Send },
+  { href: "/settings", label: "集成与设置", sub: "模式切换与 API 配置", icon: Settings },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const data = await api.getSettings();
+      setSettings(data);
+    } catch {
+      // Keep UI usable even if initial settings check retries
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSettings();
+    const handler = (ev: Event) => {
+      const custom = ev as CustomEvent<SystemSettings>;
+      if (custom.detail) {
+        setSettings(custom.detail);
+      } else {
+        loadSettings();
+      }
+    };
+    window.addEventListener("b2b:settings-updated", handler);
+    return () => window.removeEventListener("b2b:settings-updated", handler);
+  }, [loadSettings]);
+
+  const isDemo = (settings?.runtime_mode || "DEMO") === "DEMO";
+  const showOnboarding = Boolean(settings && !settings.onboarding_completed && pathname === "/");
 
   return (
     <div className="min-h-screen flex bg-zinc-50 text-zinc-900">
-      <aside className="w-56 shrink-0 border-r border-zinc-200 bg-white flex flex-col">
+      <aside className="w-60 shrink-0 border-r border-zinc-200 bg-white flex flex-col">
         <div className="h-14 px-4 flex items-center gap-2.5 border-b border-zinc-200">
-          <div className="h-7 w-7 rounded-md bg-zinc-900 text-white flex items-center justify-center">
+          <div className="h-8 w-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center">
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div className="leading-tight">
-            <div className="text-xs font-semibold tracking-tight text-zinc-900">B2B Outbound</div>
-            <div className="text-[10px] text-zinc-500">跨境主动获客工作台</div>
+            <div className="text-xs font-semibold tracking-tight text-zinc-900">B2B Lead Studio</div>
+            <div className="text-[10px] text-zinc-500">跨境智能获客与开发工作台</div>
           </div>
         </div>
 
@@ -50,18 +78,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs transition-colors",
+                  "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs transition-colors",
                   active
-                    ? "bg-zinc-900 text-white font-medium"
+                    ? "bg-zinc-900 text-white font-medium shadow-sm"
                     : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                 )}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <Icon className="h-4 w-4 shrink-0" />
                 <div className="flex flex-col leading-tight">
                   <span>{item.label}</span>
                   <span
                     className={cn(
-                      "text-[10px]",
+                      "text-[10px] mt-0.5",
                       active ? "text-zinc-300" : "text-zinc-400"
                     )}
                   >
@@ -73,20 +101,72 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-3 border-t border-zinc-200 text-[11px] text-zinc-500 space-y-1">
+        <div className="p-3 border-t border-zinc-200 text-[11px] text-zinc-500 space-y-1.5">
           <div className="flex items-center justify-between">
-            <span>防封红线保护</span>
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className="font-medium text-zinc-700">防封与验邮红线</span>
+            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
           </div>
           <p className="text-[10px] leading-relaxed text-zinc-400">
-            禁止 catch-all 入队 · 同域 7 天限 2 人 · 工作日 08:30–11:30
+            透明展示有效 / catch_all / 无效邮箱 · 禁止 catch_all 自动入队 · 同域 7 天限 2 封
           </p>
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0">
-        <div className="max-w-[1400px] mx-auto px-6 py-5">{children}</div>
-      </main>
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Persistent Top Runtime Mode Banner */}
+        <header
+          data-testid="runtime-mode-banner"
+          className={cn(
+            "h-10 px-6 border-b flex items-center justify-between text-xs",
+            isDemo
+              ? "bg-amber-50 border-amber-200 text-amber-900"
+              : "bg-emerald-50 border-emerald-200 text-emerald-900"
+          )}
+        >
+          <div className="flex items-center gap-2 font-medium">
+            {isDemo ? (
+              <>
+                <FlaskConical className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                <span>DEMO 演示模式（模拟数据，不消耗真实 API 额度）</span>
+              </>
+            ) : (
+              <>
+                <Radio className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <span>LIVE 真实运行模式</span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-3 text-[11px]">
+            {isDemo && settings && settings.demo_leads_count > 0 && (
+              <span className="text-amber-700">
+                当前演示数据：{settings.demo_leads_count} 家企业
+              </span>
+            )}
+            <Link
+              href="/settings"
+              className={cn(
+                "underline underline-offset-2 font-medium",
+                isDemo ? "text-amber-800 hover:text-amber-950" : "text-emerald-800 hover:text-emerald-950"
+              )}
+            >
+              {isDemo ? "切换至真实运行 / 配置 API →" : "检查连通性与 API 设置 →"}
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 min-w-0">
+          <div className="max-w-[1400px] mx-auto px-6 py-5">{children}</div>
+        </main>
+      </div>
+
+      {showOnboarding && settings && (
+        <OnboardingModal
+          settings={settings}
+          onCompleted={(updated) => {
+            setSettings(updated);
+          }}
+        />
+      )}
     </div>
   );
 }

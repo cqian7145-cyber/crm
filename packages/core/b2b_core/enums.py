@@ -210,3 +210,36 @@ class ESignDocumentStatus(StrEnum):
     DECLINED = "DECLINED"
     VOIDED = "VOIDED"
     EXPIRED = "EXPIRED"
+
+
+class RuntimeMode(StrEnum):
+    DEMO = "DEMO"
+    LIVE = "LIVE"
+
+
+class LLMProvider(StrEnum):
+    DEEPSEEK = "deepseek"
+    GEMINI = "gemini"
+    OPENAI_COMPATIBLE = "openai_compatible"
+
+
+class DiscoveryProviderType(StrEnum):
+    GOSOM = "gosom"
+    SERPER_PLACES = "serper_places"
+    GOOGLE_PLACES = "google_places"
+
+
+class AcquisitionTaskStatus(StrEnum):
+    PENDING = "PENDING"
+    DISCOVERING = "DISCOVERING"
+    RESEARCHING = "RESEARCHING"
+    GENERATING_PLANS = "GENERATING_PLANS"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class OutreachPlanStatus(StrEnum):
+    DRAFT = "DRAFT"
+    REVIEWED = "REVIEWED"
+    QUEUED_OR_SENT = "QUEUED_OR_SENT"
+

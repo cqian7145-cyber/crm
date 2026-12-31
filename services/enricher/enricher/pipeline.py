@@ -1,11 +1,12 @@
-"""End-to-end V2.0 enrichment pipeline:
-Crawl4AI -> ICP 0-100 Scoring Gate -> (If pass or override) Go Email Verifier -> Postgres.
+"""End-to-end V2.0 + P0 enrichment & research pipeline:
+Crawl4AI -> Product-Anchored ICP 0-100 Research -> Go Email Verifier -> Postgres.
 """
 
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 import os
 import uuid
 from dataclasses import asdict, dataclass
@@ -18,9 +19,12 @@ from b2b_core.config import get_settings
 from b2b_core.enums import EmailVerificationStatus, LeadStatus
 from b2b_core.icp_defaults import get_or_create_active_icp_config
 from b2b_core.models import AIEnrichment, EmailVerification, Lead
+from b2b_core.system_settings import ResolvedLLMConfig, resolve_llm_config
 from enricher.crawler import SiteCrawlResult, crawl_website, normalize_url
 from enricher.llm_icebreaker import generate_icebreaker
 from enricher.verifier_client import EmailVerifierClient, VerificationResult
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -41,6 +45,9 @@ class EnrichLeadSummary:
     skipped_verification: bool
     icebreaker: str
     llm_model: str
+    customer_type: str = ""
+    business_summary: str = ""
+    recommended_action: str = ""
     waterfall: dict | None = None
 
     def to_dict(self) -> dict:
@@ -70,6 +77,27 @@ def _should_skip_verify_on_low_fit(override: bool | None = None) -> bool:
     return get_settings().skip_verify_on_low_fit
 
 
+def _build_maps_fallback_markdown(lead: Lead, website_url: str) -> str:
+    parts = [f"# {lead.company_name}"]
+    if lead.category:
+        parts.append(f"Category: {lead.category}")
+    if lead.country or lead.city:
+        parts.append(f"Location: {', '.join(x for x in (lead.city, lead.country) if x)}")
+    if lead.address:
+        parts.append(f"Address: {lead.address}")
+    if lead.rating is not None:
+        parts.append(f"Google Maps Rating: {lead.rating:.1f} ({lead.review_count or 0} reviews)")
+    if lead.phone:
+        parts.append(f"Phone: {lead.phone}")
+    if website_url:
+        parts.append(f"Website: {website_url} (unreachable; evaluated via public business listing fallback)")
+    else:
+        parts.append("Website: None listed (evaluated via Google Maps business profile)")
+    if lead.notes:
+        parts.append(f"Notes: {lead.notes}")
+    return "\n".join(parts)
+
+
 async def enrich_lead_async(
     db: Session,
     lead: Lead,
@@ -79,35 +107,53 @@ async def enrich_lead_async(
     prefer_crawl4ai: bool = True,
     skip_verify_on_low_fit: bool | None = None,
     auto_waterfall: bool = True,
+    my_product: str | None = None,
+    target_industry: str | None = None,
+    llm_config: ResolvedLLMConfig | None = None,
 ) -> EnrichLeadSummary:
     settings = get_settings()
     icp_config = get_or_create_active_icp_config(db)
-
-    website_url = normalize_url(lead.website_url or "")
-    crawl_result = (
-        await crawl_website(
-            website_url,
-            timeout_seconds=settings.crawl_timeout_seconds,
-            max_markdown_chars=settings.crawl_max_markdown_chars,
-            prefer_crawl4ai=prefer_crawl4ai,
-        )
-        if website_url
-        else SiteCrawlResult(base_url="")
+    resolved_llm = llm_config if llm_config is not None else (
+        resolve_llm_config(db) if (my_product or target_industry) else None
     )
 
-    # Step 1: Score ICP 0-100 FIRST (gate before SMTP verification to save cost)
+    website_url = normalize_url(lead.website_url or "")
+    try:
+        crawl_result = (
+            await crawl_website(
+                website_url,
+                timeout_seconds=settings.crawl_timeout_seconds,
+                max_markdown_chars=settings.crawl_max_markdown_chars,
+                prefer_crawl4ai=prefer_crawl4ai,
+            )
+            if website_url
+            else SiteCrawlResult(base_url="")
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Crawl failed for lead %s (%s); degrading gracefully: %s", lead.id, website_url, exc)
+        crawl_result = SiteCrawlResult(base_url=website_url)
+
+    context_markdown = crawl_result.clean_markdown or _build_maps_fallback_markdown(lead, website_url)
+
+    # Step 1: Score ICP 0-100 & produce buyer research anchored on my_product / target_industry
     ice = generate_icebreaker(
         company_name=lead.company_name,
-        website_markdown=crawl_result.clean_markdown or f"Company: {lead.company_name}\nWebsite: {website_url}",
+        website_markdown=context_markdown,
         category=lead.category,
         mock_llm=mock_llm,
         website_url=website_url,
         icp_config=icp_config,
+        my_product=my_product,
+        target_industry=target_industry,
+        llm_config=resolved_llm,
+        rating=lead.rating,
+        review_count=lead.review_count,
     )
 
-    # Manual override allows low-fit leads to bypass the gate on re-enrichment
     effective_passed = ice.icp_passed or bool(lead.icp_override)
     lead.icp_score = ice.icp_score
+    lead.customer_type = ice.customer_type
+    lead.recommended_action = ice.recommended_action
 
     ai_row = db.execute(
         select(AIEnrichment).where(AIEnrichment.lead_id == lead.id)
@@ -116,7 +162,7 @@ async def enrich_lead_async(
         ai_row = AIEnrichment(lead_id=lead.id)
         db.add(ai_row)
 
-    ai_row.raw_markdown_summary = crawl_result.clean_markdown
+    ai_row.raw_markdown_summary = context_markdown
     ai_row.crawled_urls = crawl_result.crawled_urls
     ai_row.company_type = ice.company_type
     ai_row.main_products = ice.main_products
@@ -155,7 +201,18 @@ async def enrich_lead_async(
                 source_map.setdefault(cleaned, "manual_seed")
 
         candidate_emails = list(source_map.keys())
-        verifications = verifier.verify_batch(candidate_emails) if candidate_emails else []
+        if candidate_emails:
+            try:
+                verifications = verifier.verify_batch(candidate_emails)
+            except Exception as exc:  # noqa: BLE001
+                if verifier_client is not None:
+                    raise
+                logger.warning(
+                    "Email verifier service unreachable for lead %s (%s); keeping emails unverified",
+                    lead.id,
+                    exc,
+                )
+                verifications = []
 
         now = dt.datetime.now(dt.timezone.utc)
         for v in verifications:
@@ -222,11 +279,14 @@ async def enrich_lead_async(
         crawled_urls=crawl_result.crawled_urls,
         verifications=[asdict(v) for v in verifications],
         company_type=ice.company_type,
+        customer_type=ice.customer_type,
+        business_summary=ice.business_summary,
         main_products=ice.main_products,
         icp_score=ice.icp_score,
         icp_passed=ice.icp_passed,
         icp_reason=ice.icp_reason,
         icp_breakdown=ice.icp_breakdown,
+        recommended_action=ice.recommended_action,
         skipped_verification=skipped_verification,
         icebreaker=ai_row.icebreaker or "",
         llm_model=ice.llm_model,
@@ -243,6 +303,9 @@ def enrich_lead(
     prefer_crawl4ai: bool = True,
     skip_verify_on_low_fit: bool | None = None,
     auto_waterfall: bool = True,
+    my_product: str | None = None,
+    target_industry: str | None = None,
+    llm_config: ResolvedLLMConfig | None = None,
 ) -> EnrichLeadSummary:
     return asyncio.run(
         enrich_lead_async(
@@ -254,6 +317,9 @@ def enrich_lead(
             prefer_crawl4ai=prefer_crawl4ai,
             skip_verify_on_low_fit=skip_verify_on_low_fit,
             auto_waterfall=auto_waterfall,
+            my_product=my_product,
+            target_industry=target_industry,
+            llm_config=llm_config,
         )
     )
 
