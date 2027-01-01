@@ -111,6 +111,11 @@ def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends
     if acct is None:
         raise HTTPException(status_code=404, detail="Sending account not found")
 
+    from b2b_core import policy
+    if policy.mode(db)[0]!="LIVE_FULL" or not acct.smtp_use_tls or not acct.imap_use_ssl:
+        blocked={"ok":False,"latency_ms":0,"message":"需要正式模式和加密邮件连接，未发起网络请求"}
+        return {"account_id":str(acct.id),"email":acct.email,"ok":False,"smtp":blocked,"imap":blocked}
+    policy.external(db,"probe")
     # 1. SMTP test
     t0 = time.perf_counter()
     smtp_res: dict[str, object]
@@ -135,7 +140,7 @@ def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends
         smtp_res = {
             "ok": False,
             "latency_ms": int((time.perf_counter() - t0) * 1000),
-            "message": f"SMTP 连接/认证失败（{acct.smtp_host}:{acct.smtp_port}）：{exc}",
+            "message": f"SMTP 连接/认证失败（{acct.smtp_host}:{acct.smtp_port}）：{type(exc).__name__}",
         }
 
     # 2. IMAP test
@@ -164,7 +169,7 @@ def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends
         imap_res = {
             "ok": False,
             "latency_ms": int((time.perf_counter() - t1) * 1000),
-            "message": f"IMAP 连接/认证失败（{acct.imap_host}:{acct.imap_port}）：{exc}",
+            "message": f"IMAP 连接/认证失败（{acct.imap_host}:{acct.imap_port}）：{type(exc).__name__}",
         }
 
     return {

@@ -9,6 +9,7 @@ import httpx
 from fastapi import Depends
 from pydantic import Field
 
+from b2b_core import policy
 from api.esign.provider import DocuSealProvider
 
 from .research import Form
@@ -149,12 +150,19 @@ def decide(aid: str, qid: str, b: Decision, s: Annotated[Store, Depends(session)
     elif b.action == "submit":
         require(q["state"] == "approved", "请先审批或查询已提交记录")
         client = provider()
+        def check_signing():
+            try:
+                policy.external(s.db,"buyer-sign")
+            except policy.PolicyDenied:
+                require(False,"需启用正式模式且未暂停",403)
+        check_signing()
         q.update(state="submitting")
         s.update("quote", qid, q)
         s.log(aid, "submitting", number=b.number)
         # Never retry an ambiguous network write. The durable marker survives crashes.
         s.db.commit()
         try:
+            check_signing()
             result = client.create_submission_from_html(
                 document_number=b.number,
                 title="Proforma Invoice",

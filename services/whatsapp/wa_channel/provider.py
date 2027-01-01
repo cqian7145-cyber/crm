@@ -122,7 +122,9 @@ class EvolutionProvider(WAProvider):
             resp.raise_for_status()
             data = resp.json()
             key = data.get("key") if isinstance(data, dict) else {}
-            ext_id = str((key or {}).get("id") or data.get("messageId") or f"evo-{uuid.uuid4().hex[:12]}")
+            ext_id = (key or {}).get("id") or data.get("messageId")
+            if not ext_id:
+                raise ValueError("Provider did not acknowledge message")
             jid = str((key or {}).get("remoteJid") or e164_to_remote_jid(phone_e164))
             return WASendResult(external_message_id=ext_id, remote_jid=jid, mocked=False)
 

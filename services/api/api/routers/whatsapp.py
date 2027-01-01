@@ -207,6 +207,8 @@ def check_lead_whatsapp(lead_id: uuid.UUID, db: Session = Depends(get_db)):
 
 @router.post("/wa/queue-manual")
 def queue_manual_wa(payload: WAQueueManualIn, db: Session = Depends(get_db)):
+    from b2b_core.policy import check_queue
+    check_queue(db)
     lead = db.execute(
         select(Lead).options(selectinload(Lead.ai_enrichment)).where(Lead.id == payload.lead_id)
     ).scalar_one_or_none()
@@ -233,6 +235,8 @@ def queue_manual_wa(payload: WAQueueManualIn, db: Session = Depends(get_db)):
 
     queued_id = None
     if payload.enqueue:
+        from b2b_core import policy
+        policy.require(policy.reserve(db,policy.key("manual-wa",lead.id,e164,body),"manual-wa","QUEUED"),"消息已入队")
         msg = WAMessage(
             lead_id=lead.id,
             direction=WADirection.OUTBOUND.value,
@@ -260,6 +264,8 @@ def queue_manual_wa(payload: WAQueueManualIn, db: Session = Depends(get_db)):
 
 @router.post("/wa/orchestrate")
 def trigger_wa_orchestration(db: Session = Depends(get_db)):
+    from b2b_core.policy import check_queue
+    check_queue(db)
     return orchestrate_wa_queue(db)
 
 
@@ -361,7 +367,7 @@ def update_wa_message_draft(
     msg = db.get(WAMessage, message_id)
     if msg is None:
         raise HTTPException(status_code=404, detail="WA message not found")
-    if msg.draft_status == DraftStatus.APPROVED_SENT.value:
+    if msg.draft_status in {"APPROVED_SENT","SIMULATED","UNKNOWN"}:
         raise HTTPException(status_code=400, detail="WA draft already approved and sent")
     if payload.discard:
         msg.draft_status = DraftStatus.DISCARDED.value
@@ -419,6 +425,11 @@ def receive_evolution_webhook(
     db: Session = Depends(get_db),
 ):
     _verify_wa_webhook_secret(x_webhook_secret, token)
+    from b2b_core import policy
+    event=payload.get("data") or payload
+    mid=(event.get("key") or {}).get("id") if isinstance(event,dict) else None
+    if not policy.reserve(db,policy.key("evolution",payload.get("instance"),mid or payload),"evolution","ACCEPTED"):
+        return {"action":"duplicate"}
 
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     key = data.get("key") if isinstance(data.get("key"), dict) else {}

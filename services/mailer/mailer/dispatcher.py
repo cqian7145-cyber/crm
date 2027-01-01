@@ -14,6 +14,7 @@ from email.message import EmailMessage
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.orm import Session
 
+from b2b_core import policy
 from b2b_core.config import get_settings
 from b2b_core.enums import (
     AccountHealthStatus,
@@ -125,7 +126,7 @@ def generate_rfc5322_message_id(sender_email: str) -> str:
     return f"<{uuid.uuid4().hex}.{int(dt.datetime.now(dt.timezone.utc).timestamp())}@{domain}>"
 
 
-def pick_next_sending_account(db: Session, min_spacing_seconds: int = 0) -> SendingAccount | None:
+def pick_next_sending_account(db: Session, min_spacing_seconds: int = 0,simulation=False) -> SendingAccount | None:
     """Round-robin least-recently-used healthy sending account under its daily cap."""
     accounts = db.execute(
         select(SendingAccount)
@@ -138,6 +139,10 @@ def pick_next_sending_account(db: Session, min_spacing_seconds: int = 0) -> Send
         .order_by(asc(SendingAccount.last_sent_at).nulls_first(), asc(SendingAccount.sent_today))
     ).scalars().all()
 
+    if simulation:
+        from sqlalchemy import func
+        last=dict(db.execute(select(EmailLog.sending_account_id,func.max(EmailLog.simulated_at)).where(EmailLog.simulated_at.is_not(None)).group_by(EmailLog.sending_account_id)).all())
+        accounts.sort(key=lambda a:last.get(a.id,dt.datetime.min.replace(tzinfo=dt.timezone.utc)))
     now = dt.datetime.now(dt.timezone.utc)
     today = dt.date.today()
 
@@ -169,10 +174,15 @@ def _send_via_smtp_plaintext(
         msg["References"] = references_header or log.in_reply_to_message_id
     msg.set_content(log.body_text, subtype="plain", charset="utf-8")
 
-    with smtplib.SMTP(account.smtp_host, account.smtp_port, timeout=15) as server:
+    import ssl
+    policy.require(account.smtp_use_tls,"TLS required")
+    context=ssl.create_default_context()
+    connection=(smtplib.SMTP_SSL(account.smtp_host,465,timeout=15,context=context) if account.smtp_port==465
+                else smtplib.SMTP(account.smtp_host, account.smtp_port, timeout=15))
+    with connection as server:
         server.ehlo()
-        if account.smtp_use_tls:
-            server.starttls()
+        if account.smtp_port!=465:
+            server.starttls(context=context)
             server.ehlo()
         server.login(account.smtp_username, account.smtp_password)
         server.send_message(msg)
@@ -187,6 +197,8 @@ def send_single_email_log(
     smtp_sender=None,
 ) -> DispatchOutcome:
     """Execute all pre-send guards and dispatch a single queued EmailLog."""
+    policy.require(log.status=="QUEUED", "Operation no longer pending")
+    policy.check_queue(db)
     lead = db.get(Lead, log.lead_id)
     if lead is None:
         log.status = EmailLogStatus.CANCELLED.value
@@ -231,6 +243,7 @@ def send_single_email_log(
     if sequence is not None and sequence.status != SequenceStatus.ACTIVE.value:
         return DispatchOutcome(str(log.id), log.status, f"sequence_not_active:{sequence.status}")
 
+    policy.lock_row(db,log,"QUEUED")
     # Guard 0 (Strict Red Line): Verified & non-catch-all
     # V3.1 Upgrade: if a primary verified decision-maker contact exists and the queued log
     # currently targets a role mailbox (e.g. info@), seamlessly switch to the decision-maker!
@@ -290,29 +303,33 @@ def send_single_email_log(
         if enforce_account_spacing
         else 0
     )
-    account = pick_next_sending_account(db, min_spacing_seconds=min_spacing)
+    account = pick_next_sending_account(db, min_spacing_seconds=min_spacing,simulation=_is_dry_run(dry_run) or _is_dry_run())
     if account is None:
         return DispatchOutcome(str(log.id), log.status, "no_available_sending_account")
 
+    policy.check_queue(db)
     # Dispatch!
-    use_dry_run = _is_dry_run(dry_run)
+    use_dry_run = _is_dry_run(dry_run) or _is_dry_run(None)
     message_id = generate_rfc5322_message_id(account.email)
     log.sending_account_id = account.id
-    log.status = EmailLogStatus.SENDING.value
-    db.flush()
+    if use_dry_run:
+        log.status="SIMULATED"
+        log.simulated_at=dt.datetime.now(dt.timezone.utc)
+        log.message_id=message_id
+        db.commit()
+        return DispatchOutcome(str(log.id),log.status,"simulation",account.email,message_id)
+    approve=(lead,"mail",log.recipient_email,[log.subject,log.body_text],verification)
+    policy.allow_delivery(db,*approve)
+    operation=policy.key("mail",log.id)
+    log.status="UNKNOWN"
+    log.message_id=message_id
+    policy.claim(db,operation,"mail")
+    policy.allow_delivery(db,*approve)
 
     try:
-        if use_dry_run:
-            logger.info(
-                "[DRY-RUN] Simulated plain-text send via %s -> %s (Message-ID=%s)",
-                account.email,
-                log.recipient_email,
-                message_id,
-            )
-        else:
-            sender_fn = smtp_sender or _send_via_smtp_plaintext
-            sender_fn(account, log, message_id)
-
+        sender_fn = smtp_sender or _send_via_smtp_plaintext
+        sender_fn(account,log,message_id)
+        policy.finish(db,operation,"CONFIRMED")
         log.status = EmailLogStatus.SENT.value
         log.sent_at = dt.datetime.now(dt.timezone.utc)
         log.message_id = message_id
@@ -331,14 +348,14 @@ def send_single_email_log(
             message_id=message_id,
         )
     except Exception as exc:  # noqa: BLE001
-        err_msg = str(exc)
-        log.status = EmailLogStatus.FAILED.value
+        err_msg = type(exc).__name__
+        log.status = "UNKNOWN"
         log.error_message = err_msg[:1000]
         tripped = record_account_send_error(account, err_msg)
         db.commit()
         return DispatchOutcome(
             log_id=str(log.id),
-            status=EmailLogStatus.FAILED.value,
+            status="UNKNOWN",
             detail="circuit_breaker_tripped" if tripped else f"send_error:{err_msg}",
             sending_account_email=account.email,
         )
@@ -372,13 +389,17 @@ def run_dispatch_cycle(
 
     outcomes: list[DispatchOutcome] = []
     for log in due_logs:
-        outcome = send_single_email_log(
+        try:
+            outcome = send_single_email_log(
             db=db,
             log=log,
             dry_run=dry_run,
             ignore_timezone_window=ignore_timezone_window,
             enforce_account_spacing=enforce_account_spacing,
         )
+        except policy.PolicyDenied:
+            db.rollback()
+            continue
         outcomes.append(outcome)
     return outcomes
 
@@ -390,6 +411,8 @@ def send_approved_reply_draft(
     smtp_sender=None,
 ) -> dict[str, object]:
     """Send a human-approved AI reply draft strictly reusing original sending_account & threading headers."""
+    policy.lock_row(db,reply,"PENDING","draft_status")
+    policy.check_queue(db)
     if reply.draft_status != DraftStatus.PENDING.value:
         raise ValueError(f"Reply draft is not PENDING (current status: {reply.draft_status})")
     if not reply.draft_body or not reply.draft_body.strip():
@@ -424,7 +447,7 @@ def send_approved_reply_draft(
     if verification is None:
         raise ValueError("No VALID non-catch-all EmailVerification found for recipient")
 
-    use_dry_run = _is_dry_run(dry_run)
+    use_dry_run = _is_dry_run(dry_run) or _is_dry_run(None)
     now = dt.datetime.now(dt.timezone.utc)
     new_message_id = generate_rfc5322_message_id(account.email)
     in_reply_to = reply.message_id
@@ -448,23 +471,24 @@ def send_approved_reply_draft(
     db.flush()
 
     if use_dry_run:
-        logger.info(
-            "[DRY-RUN] Approved reply send via %s -> %s (In-Reply-To=%s, Message-ID=%s)",
-            account.email,
-            log.recipient_email,
-            in_reply_to,
-            new_message_id,
-        )
+        log.status=reply.draft_status="SIMULATED"
+        log.simulated_at=now
     else:
-        sender_fn = smtp_sender or _send_via_smtp_plaintext
-        sender_fn(account, log, new_message_id, references_header)
-
-    log.status = EmailLogStatus.SENT.value
-    log.sent_at = now
-    log.message_id = new_message_id
-    record_account_send_success(account)
-
-    reply.draft_status = DraftStatus.APPROVED_SENT.value
+        lead=db.get(Lead,reply.lead_id)
+        approval=(lead,"mail",log.recipient_email,[log.subject,log.body_text],verification)
+        policy.allow_delivery(db,*approval)
+        operation=policy.key("reply",reply.id)
+        log.status=reply.draft_status="UNKNOWN"
+        policy.claim(db,operation,"reply")
+        policy.allow_delivery(db,*approval)
+        sender_fn=smtp_sender or _send_via_smtp_plaintext
+        sender_fn(account,log,new_message_id,references_header)
+        policy.finish(db,operation,"CONFIRMED")
+        log.status="SENT"
+        log.sent_at=now
+        record_account_send_success(account)
+        reply.draft_status=DraftStatus.APPROVED_SENT.value
+    log.message_id=new_message_id
     reply.reviewed_at = now
     db.commit()
     db.refresh(log)

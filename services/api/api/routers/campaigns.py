@@ -119,8 +119,10 @@ def enroll_leads_in_sequence(
     payload: SequenceEnrollIn | None = None,
     db: Session = Depends(get_db),
 ):
+    from b2b_core.policy import check_queue
+    check_queue(db)
     """Enqueue multi-step plain-text emails for VALID non-catch-all leads only."""
-    seq = db.get(EmailSequence, sequence_id)
+    seq = db.get(EmailSequence, sequence_id,with_for_update=True)
     if seq is None:
         raise HTTPException(status_code=404, detail="Sequence not found")
     if not seq.steps:
@@ -171,7 +173,7 @@ def enroll_leads_in_sequence(
             select(EmailLog.id).where(
                 EmailLog.lead_id == lead.id,
                 EmailLog.sequence_id == seq.id,
-                EmailLog.status.in_([EmailLogStatus.QUEUED.value, EmailLogStatus.SENT.value]),
+                EmailLog.status.in_([EmailLogStatus.QUEUED.value, EmailLogStatus.SENT.value,"UNKNOWN","SIMULATED"]),
             )
         ).first()
         if already_queued is not None:

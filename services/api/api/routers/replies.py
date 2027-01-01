@@ -113,7 +113,7 @@ def update_reply_draft(
     reply = db.get(EmailReply, reply_id)
     if reply is None:
         raise HTTPException(status_code=404, detail="Email reply not found")
-    if reply.draft_status == DraftStatus.APPROVED_SENT.value:
+    if reply.draft_status in {"APPROVED_SENT","SIMULATED","UNKNOWN"}:
         raise HTTPException(status_code=400, detail="Cannot edit a draft that has already been sent")
 
     if payload.discard:
@@ -144,7 +144,7 @@ def regenerate_reply_draft(reply_id: uuid.UUID, db: Session = Depends(get_db)):
     reply = db.get(EmailReply, reply_id)
     if reply is None:
         raise HTTPException(status_code=404, detail="Email reply not found")
-    if reply.draft_status == DraftStatus.APPROVED_SENT.value:
+    if reply.draft_status in {"APPROVED_SENT","SIMULATED","UNKNOWN"}:
         raise HTTPException(status_code=400, detail="Cannot regenerate a draft that has already been sent")
     if reply.ai_category not in (ReplyCategory.INTERESTED.value, ReplyCategory.OBJECTION.value):
         raise HTTPException(

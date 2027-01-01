@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 def run_worker_forever() -> None:
+    from b2b_core import policy
+    policy.validate_startup()
     settings = get_settings()
     dispatch_interval = int(os.getenv("MAILER_POLL_INTERVAL_SECONDS") or settings.mailer_poll_interval_seconds)
     imap_interval = int(os.getenv("IMAP_POLL_INTERVAL_SECONDS") or settings.imap_poll_interval_seconds)
@@ -45,14 +47,16 @@ def run_worker_forever() -> None:
 
                 now_ts = time.monotonic()
                 if not dry_run and (now_ts - last_imap_run) >= imap_interval:
+                    policy.external(db, "imap")
                     accounts = db.execute(
                         select(SendingAccount).where(SendingAccount.is_active.is_(True))
                     ).scalars().all()
                     for acct in accounts:
                         try:
+                            policy.require(acct.imap_use_ssl,"Encrypted IMAP required")
                             poll_account_imap(db, acct)
                         except Exception as exc:  # noqa: BLE001
-                            logger.warning("IMAP poll failed for %s: %s", acct.email, exc)
+                            logger.warning("IMAP poll failed: %s", type(exc).__name__)
                     last_imap_run = now_ts
         except Exception as exc:  # noqa: BLE001
             logger.exception("Mailer loop error: %s", exc)

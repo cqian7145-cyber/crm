@@ -25,6 +25,7 @@ from b2b_core.enums import (
 from b2b_core.icp_defaults import get_or_create_active_icp_config
 from b2b_core.models import ESignDocument, EmailReply, Lead
 from api.esign.calculator import LineItemInput, calculate_document_totals, check_sku_pricing_warnings
+from b2b_core import policy
 from api.esign.provider import get_esign_provider, is_mock_esign
 from api.esign.renderer import generate_document_number, render_commercial_document_html
 from api.esign.state_machine import process_esign_webhook
@@ -75,7 +76,7 @@ def _doc_to_dict(
         "decline_reason": doc.decline_reason,
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
         "updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
-        "mock_esign": is_mock_esign(),
+        "mock_esign": doc.provider == "mock",
     }
     if include_html:
         out["rendered_html"] = doc.rendered_html
@@ -184,6 +185,15 @@ def create_esign_document(payload: ESignDocumentCreateIn, db: Session = Depends(
         notes=payload.notes,
     )
 
+    operation=None
+    if is_mock_esign():
+        policy.require(policy.mode(db)[0]=="DEMO","Mock signing restricted to DEMO")
+    if not is_mock_esign():
+        approved=(lead,"esign",buyer_email,payload.model_dump(mode="json"))
+        policy.allow_delivery(db,*approved)
+        operation=policy.key("sign",*approved[1:])
+        policy.claim(db,operation,"esign")
+        policy.allow_delivery(db,*approved)
     provider = get_esign_provider()
     title = "Proforma Invoice" if payload.doc_type == ESignDocType.FORMAL_PI.value else "Sample Agreement"
     try:
@@ -227,6 +237,8 @@ def create_esign_document(payload: ESignDocumentCreateIn, db: Session = Depends(
         rendered_html=rendered_html,
         status=ESignDocumentStatus.SENT.value,
     )
+    if operation:
+        policy.finish(db,operation,"CONFIRMED")
     db.add(doc)
     db.commit()
     db.refresh(doc)
@@ -274,7 +286,11 @@ def void_esign_document(doc_id: uuid.UUID, db: Session = Depends(get_db)):
         return _doc_to_dict(doc)
 
     provider = get_esign_provider(force_mock=(doc.provider == "mock"))
-    provider.void_submission(doc.external_submission_id)
+    if doc.provider!="mock":
+        policy.external(db,"esign")
+        policy.require(provider.provider_name==doc.provider,"Provider not available")
+    if not provider.void_submission(doc.external_submission_id):
+        raise HTTPException(502,"Provider did not confirm cancellation")
     doc.status = ESignDocumentStatus.VOIDED.value
     db.commit()
     db.refresh(doc)
@@ -291,7 +307,7 @@ def attach_signing_link_to_reply_draft(
     reply = db.get(EmailReply, reply_id)
     if reply is None:
         raise HTTPException(status_code=404, detail="Reply not found")
-    if reply.draft_status == DraftStatus.APPROVED_SENT.value:
+    if reply.draft_status in {"APPROVED_SENT","SIMULATED","UNKNOWN"}:
         raise HTTPException(status_code=409, detail="Reply draft has already been sent")
 
     doc = db.get(ESignDocument, payload.document_id)

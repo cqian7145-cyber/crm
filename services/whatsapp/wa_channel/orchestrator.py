@@ -9,10 +9,12 @@ import os
 import random
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import asc, desc, select
 from sqlalchemy.orm import Session, selectinload
 
+from b2b_core import policy
 from b2b_core.config import get_settings
 from b2b_core.enums import (
     DraftStatus,
@@ -171,6 +173,10 @@ def check_and_normalize_lead_wa(
         inst_name = inst.instance_name if inst else "default-wa"
 
     wa_provider = provider or get_wa_provider()
+    from wa_channel.provider import EvolutionProvider
+    if isinstance(wa_provider,EvolutionProvider):
+        policy.external(db,"wa",lead,e164)
+        policy.sources(["wa_lookup"])
     check = wa_provider.check_whatsapp_number(inst_name, e164)
     lead.wa_checked_at = now
     if check.exists:
@@ -373,6 +379,8 @@ def send_single_wa_message(
     provider: WAProvider | None = None,
 ) -> WADispatchOutcome:
     """Execute all anti-ban guards and send one PENDING outbound WA message."""
+    policy.require(msg.status=="PENDING", "Operation no longer pending")
+    policy.check_queue(db)
     lead = db.get(Lead, msg.lead_id)
     if lead is None:
         msg.status = WAMessageStatus.CANCELLED.value
@@ -435,28 +443,28 @@ def send_single_wa_message(
     if instance is None:
         return WADispatchOutcome(str(msg.id), msg.status, "no_available_wa_instance")
 
-    use_dry_run = is_wa_dry_run(dry_run)
+    policy.lock_row(db,msg,"PENDING")
+    policy.check_queue(db)
+    use_dry_run = is_wa_dry_run(dry_run) or is_wa_dry_run(None) or get_settings().mock_wa
     msg.wa_instance_id = instance.id
     db.flush()
 
+    if use_dry_run:
+        msg.status="SIMULATED"
+        db.commit()
+        return WADispatchOutcome(str(msg.id),msg.status,"simulation")
+    approve=(lead,"wa",target_phone,msg.body_text)
+    policy.allow_delivery(db,*approve)
+    operation=policy.key("wa",msg.id)
+    msg.status="UNKNOWN"
+    policy.claim(db,operation,"wa")
+    policy.allow_delivery(db,*approve)
     try:
-        if use_dry_run:
-            ext_id = f"dry-wa-{uuid.uuid4().hex[:14]}"
-            logger.info(
-                "[WA-DRY-RUN] Simulated send via %s -> %s (ext_id=%s)",
-                instance.instance_name,
-                target_phone,
-                ext_id,
-            )
-        else:
-            res = wa_provider.send_text_message(
-                instance_name=instance.instance_name,
-                phone_e164=target_phone or "",
-                body_text=msg.body_text,
-                api_base_url=instance.api_base_url,
-            )
-            ext_id = res.external_message_id
-
+        res=wa_provider.send_text_message(instance_name=instance.instance_name,
+            phone_e164=target_phone,body_text=msg.body_text,api_base_url=instance.api_base_url)
+        policy.require(not res.mocked,"Unexpected simulated provider")
+        ext_id=res.external_message_id
+        policy.finish(db,operation,"CONFIRMED")
         msg.status = WAMessageStatus.SENT.value
         msg.sent_at = dt.datetime.now(dt.timezone.utc)
         msg.external_message_id = ext_id
@@ -476,15 +484,15 @@ def send_single_wa_message(
             external_message_id=ext_id,
         )
     except Exception as exc:  # noqa: BLE001
-        err_str = str(exc)
+        err_str = type(exc).__name__
         disconnected = "disconnect" in err_str.lower() or "closed" in err_str.lower()
-        msg.status = WAMessageStatus.FAILED.value
+        msg.status = "UNKNOWN"
         msg.error_message = err_str[:1000]
         tripped = record_wa_send_error(instance, err_str, disconnected=disconnected)
         db.commit()
         return WADispatchOutcome(
             message_id=str(msg.id),
-            status=WAMessageStatus.FAILED.value,
+            status="UNKNOWN",
             detail="wa_circuit_breaker_tripped" if tripped else f"wa_send_error:{err_str}",
             instance_name=instance.instance_name,
         )
@@ -510,17 +518,13 @@ def run_wa_dispatch_cycle(
         .limit(max_batch)
     ).scalars().all()
 
-    return [
-        send_single_wa_message(
-            db=db,
-            msg=m,
-            dry_run=dry_run,
-            ignore_timezone_window=ignore_timezone_window,
-            enforce_spacing=enforce_spacing,
-            provider=provider,
-        )
-        for m in due
-    ]
+    results=[]
+    for msg in due:
+        try:
+            results.append(send_single_wa_message(db,msg,dry_run,ignore_timezone_window,enforce_spacing,provider))
+        except policy.PolicyDenied:
+            db.rollback()
+    return results
 
 
 def _make_wa_reply_draft(raw_draft: str | None) -> str | None:
@@ -701,6 +705,8 @@ def approve_and_send_wa_draft(
     provider: WAProvider | None = None,
 ) -> dict[str, object]:
     """Human-in-the-loop approval to send a WhatsApp reply draft."""
+    policy.lock_row(db,inbound_msg,"PENDING","draft_status")
+    policy.check_queue(db)
     if inbound_msg.direction != WADirection.INBOUND.value:
         raise ValueError("Target wa_message is not an inbound reply")
     if inbound_msg.draft_status != DraftStatus.PENDING.value:
@@ -723,18 +729,26 @@ def approve_and_send_wa_draft(
     if not phone_e164:
         raise ValueError("Could not resolve recipient phone_e164")
 
-    use_dry_run = is_wa_dry_run(dry_run)
+    use_dry_run = is_wa_dry_run(dry_run) or is_wa_dry_run(None) or get_settings().mock_wa
     now = dt.datetime.now(dt.timezone.utc)
     if use_dry_run:
         ext_id = f"dry-wa-reply-{uuid.uuid4().hex[:12]}"
     else:
         wa_provider = provider or get_wa_provider()
+        approval=(db.get(Lead,inbound_msg.lead_id),"wa",phone_e164,final_body)
+        policy.allow_delivery(db,*approval)
+        operation=policy.key("wa-reply",inbound_msg.id)
+        inbound_msg.draft_status="UNKNOWN"
+        policy.claim(db,operation,"wa-reply")
+        policy.allow_delivery(db,*approval)
         res = wa_provider.send_text_message(
             instance_name=instance.instance_name,
             phone_e164=phone_e164,
             body_text=final_body,
             api_base_url=instance.api_base_url,
         )
+        policy.require(not res.mocked,"Simulated reply")
+        policy.finish(db,operation,"CONFIRMED")
         ext_id = res.external_message_id
 
     outbound = WAMessage(
@@ -744,17 +758,18 @@ def approve_and_send_wa_draft(
         trigger_type=WATriggerType.MANUAL.value,
         remote_jid=inbound_msg.remote_jid,
         body_text=final_body,
-        status=WAMessageStatus.SENT.value,
+        status="SIMULATED" if use_dry_run else "SENT",
         scheduled_at=now,
-        sent_at=now,
+        sent_at=None if use_dry_run else now,
         external_message_id=ext_id,
         draft_status=DraftStatus.NOT_NEEDED.value,
     )
     db.add(outbound)
-    record_wa_send_success(instance)
+    if not use_dry_run:
+        record_wa_send_success(instance)
 
     inbound_msg.draft_body = final_body
-    inbound_msg.draft_status = DraftStatus.APPROVED_SENT.value
+    inbound_msg.draft_status = "SIMULATED" if use_dry_run else DraftStatus.APPROVED_SENT.value
     inbound_msg.reviewed_at = now
     db.commit()
     db.refresh(outbound)

@@ -278,6 +278,9 @@ def receive_typebot_webhook(
     db: Session = Depends(get_db),
 ):
     _verify_webhook_secret(x_webhook_secret, token)
+    from b2b_core import policy
+    if not policy.reserve(db,policy.key("typebot",payload.result_id or payload.model_dump(mode="json")),"typebot","ACCEPTED"):
+        return {"status":"duplicate"}
 
     lead = db.get(Lead, payload.lead_id)
     if lead is None:
@@ -420,4 +423,7 @@ async def receive_calcom_webhook(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}") from exc
 
+    from b2b_core import policy
+    if not policy.reserve(db,policy.key("calcom",body),"calcom","ACCEPTED"):
+        return {"status":"duplicate"}
     return process_calcom_event(db, body)
