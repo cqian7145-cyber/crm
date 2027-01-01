@@ -1,0 +1,90 @@
+name: Phase 0
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        migration: [fresh, upgrade]
+    services:
+      pg:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci-temp
+          POSTGRES_DB: crm
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres -d crm" --health-interval 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:ci-temp@localhost:5432/crm
+      REDIS_URL: redis://localhost:6379/0
+      PYTHONPATH: packages/core:services/api:services/mailer:services/whatsapp:services/enricher:services/intent:services/knowledge
+      MOCK_LLM: "true"
+      MOCK_SMTP_CHECK: "true"
+      MOCK_WA: "true"
+      MOCK_ESIGN: "true"
+      MOCK_EMBEDDING: "true"
+      MAILER_DRY_RUN: "true"
+      WA_DRY_RUN: "true"
+      CRM_ALLOW_EXTERNAL: "false"
+      PGOPTIONS: "-c lock_timeout=5000 -c statement_timeout=30000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned Linux dependencies
+        run: |
+          python -m pip install -r requirements-phase0.lock
+          python -m pip check
+          for name in APP_SECRET_KEY CRM_OPERATOR_TOKEN TYPEBOT_WEBHOOK_SECRET WA_WEBHOOK_SECRET; do
+            echo "$name=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          done
+      - name: Migrate with official pgvector and pgcrypto
+        run: |
+          migrate() { python -m alembic -c packages/core/alembic.ini "$@"; }
+          if [ "${{ matrix.migration }}" = upgrade ]; then
+            migrate upgrade 20270101_0013
+            migrate upgrade head
+            migrate downgrade 20270101_0013
+          fi
+          migrate upgrade head
+          migrate current
+      - name: Offline regression with simulated providers
+        run: python -m pytest -q services/api/tests packages/core/tests --junitxml=results.xml
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ matrix.migration }}
+          path: results.xml
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: docker compose --profile full config --quiet
+      - run: npm ci && npm run build
+        working-directory: apps/web
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/email-verifier/go.mod
+          cache-dependency-path: services/email-verifier/go.sum
+      - run: go test ./...
+        working-directory: services/email-verifier
+        env:
+          MOCK_SMTP_CHECK: "true"
