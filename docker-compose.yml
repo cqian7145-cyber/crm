@@ -1,3 +1,22 @@
+x-runtime: &runtime
+  APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+  CRM_PRODUCTION: ${CRM_PRODUCTION:-false}
+  CRM_ALLOW_EXTERNAL: ${CRM_ALLOW_EXTERNAL:-false}
+  CRM_KILL_SWITCH: ${CRM_KILL_SWITCH:-false}
+  CRM_SOURCE_GRANTS: ${CRM_SOURCE_GRANTS:-}
+  ENABLE_DEV_ENDPOINTS: ${ENABLE_DEV_ENDPOINTS:-false}
+  MOCK_SMTP_CHECK: ${MOCK_SMTP_CHECK:-true}
+  MOCK_ENRICH_PROVIDERS: ${MOCK_ENRICH_PROVIDERS:-true}
+  SKIP_VERIFY_ON_LOW_FIT: ${SKIP_VERIFY_ON_LOW_FIT:-true}
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
+  LLM_API_BASE: ${LLM_API_BASE:-https://api.deepseek.com/v1}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+  MOCK_LLM: ${MOCK_LLM:-true}
+  CRAWL_TIMEOUT_SECONDS: ${CRAWL_TIMEOUT_SECONDS:-25}
+  CRAWL_MAX_MARKDOWN_CHARS: ${CRAWL_MAX_MARKDOWN_CHARS:-8000}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+
 services:
   # ============================================================================
   # Core Infrastructure: PostgreSQL + Redis
@@ -10,8 +29,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-b2b_crm}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-b2b_crm_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-b2b_crm}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -26,8 +43,6 @@ services:
     container_name: b2b-crm-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -68,18 +83,16 @@ services:
     profiles: ["full"]
     restart: unless-stopped
     environment:
-      PORT: ${EMAIL_VERIFIER_PORT:-8081}
+      PORT: "8081"
       MOCK_SMTP_CHECK: ${MOCK_SMTP_CHECK:-true}
       SMTP_HELLO_DOMAIN: ${SMTP_HELLO_DOMAIN:-mail.example.com}
       SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-verify@example.com}
       SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-8}
-    ports:
-      - "${EMAIL_VERIFIER_PORT:-8081}:8081"
 
   # ============================================================================
   # Module 2: Crawl4AI Website Enricher + LLM Icebreaker (Python)
   # ============================================================================
-  enricher:
+  enricher: &enricher
     build:
       context: .
       dockerfile: services/enricher/Dockerfile
@@ -94,23 +107,20 @@ services:
       email-verifier:
         condition: service_started
     environment:
+      <<: *runtime
+      CRM_INTERNAL_TOKEN: ${CRM_INTERNAL_TOKEN:-}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      APOLLO_API_KEY: ${APOLLO_API_KEY:-}
+      PROSPEO_API_KEY: ${PROSPEO_API_KEY:-}
+      CUSTOM_BYOK_API_KEY: ${CUSTOM_BYOK_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://b2b_crm:b2b_crm_dev_password@postgres:5432/b2b_crm}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       EMAIL_VERIFIER_URL: ${EMAIL_VERIFIER_URL:-http://email-verifier:8081}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
-      LLM_API_BASE: ${LLM_API_BASE:-https://api.deepseek.com/v1}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
-      MOCK_LLM: ${MOCK_LLM:-true}
-      CRAWL_TIMEOUT_SECONDS: ${CRAWL_TIMEOUT_SECONDS:-25}
-      CRAWL_MAX_MARKDOWN_CHARS: ${CRAWL_MAX_MARKDOWN_CHARS:-8000}
-    ports:
-      - "${ENRICHER_PORT:-8001}:8001"
 
   # ============================================================================
   # Core Backend API (FastAPI + Alembic + Typebot Webhook + Task Dispatcher)
   # ============================================================================
-  api:
+  api: &api
     build:
       context: .
       dockerfile: services/api/Dockerfile
@@ -123,6 +133,47 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: *runtime
+      CRM_INTERNAL_TOKEN: ${CRM_INTERNAL_TOKEN:-}
+      CRM_OPERATOR_TOKEN: ${CRM_OPERATOR_TOKEN:-}
+      CRM_CONTACT_GRANTS: ${CRM_CONTACT_GRANTS:-}
+      CRM_DEDICATED_WORKER: ${CRM_DEDICATED_WORKER:-true}
+      MAILER_DRY_RUN: ${MAILER_DRY_RUN:-true}
+      MAILER_MIN_DELAY_SECONDS: ${MAILER_MIN_DELAY_SECONDS:-180}
+      MAILER_MAX_DELAY_SECONDS: ${MAILER_MAX_DELAY_SECONDS:-480}
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+      GOSOM_API_URL: ${GOSOM_API_URL:-}
+      MOCK_WA: ${MOCK_WA:-true}
+      WA_DRY_RUN: ${WA_DRY_RUN:-true}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://evolution-api:8080}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      WA_WEBHOOK_SECRET: ${WA_WEBHOOK_SECRET:-}
+      WA_MIN_DELAY_SECONDS: ${WA_MIN_DELAY_SECONDS:-90}
+      WA_MAX_DELAY_SECONDS: ${WA_MAX_DELAY_SECONDS:-240}
+      MOCK_INTENT_FEED: ${MOCK_INTENT_FEED:-true}
+      INTENT_WEBHOOK_SECRET: ${INTENT_WEBHOOK_SECRET:-}
+      INTENT_RSS_FEEDS: ${INTENT_RSS_FEEDS:-}
+      CALCOM_BOOKING_URL: ${CALCOM_BOOKING_URL:-https://cal.com/b2b-export-team/15min-wholesale}
+      CALCOM_WEBHOOK_SECRET: ${CALCOM_WEBHOOK_SECRET:-}
+      CALCOM_MIN_MOQ: ${CALCOM_MIN_MOQ:-100}
+      MOCK_ESIGN: ${MOCK_ESIGN:-true}
+      DOCUSEAL_API_URL: ${DOCUSEAL_API_URL:-http://docuseal:3000}
+      DOCUSEAL_API_KEY: ${DOCUSEAL_API_KEY:-}
+      DOCUSEAL_WEBHOOK_SECRET: ${DOCUSEAL_WEBHOOK_SECRET:-}
+      ESIGN_PUBLIC_BASE_URL: ${ESIGN_PUBLIC_BASE_URL:-http://localhost:3000}
+      MOCK_EMBEDDING: ${MOCK_EMBEDDING:-true}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-1536}
+      DOCLING_PARSER_MODE: ${DOCLING_PARSER_MODE:-auto}
+      DOCLING_ENABLE_OCR: ${DOCLING_ENABLE_OCR:-false}
+      KNOWLEDGE_UPLOAD_DIR: ${KNOWLEDGE_UPLOAD_DIR:-./data/knowledge}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      APOLLO_API_KEY: ${APOLLO_API_KEY:-}
+      PROSPEO_API_KEY: ${PROSPEO_API_KEY:-}
+      CUSTOM_BYOK_API_KEY: ${CUSTOM_BYOK_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://b2b_crm:b2b_crm_dev_password@postgres:5432/b2b_crm}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       EMAIL_VERIFIER_URL: ${EMAIL_VERIFIER_URL:-http://email-verifier:8081}
@@ -137,12 +188,22 @@ services:
       BUYER_AI_MODEL: ${BUYER_AI_MODEL:-}
       BUYER_DOCUSEAL_URL: ${BUYER_DOCUSEAL_URL:-}
       BUYER_DOCUSEAL_KEY: ${BUYER_DOCUSEAL_KEY:-}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      TYPEBOT_WEBHOOK_SECRET: ${TYPEBOT_WEBHOOK_SECRET:-change_me_typebot_secret}
+      TYPEBOT_WEBHOOK_SECRET: ${TYPEBOT_WEBHOOK_SECRET:-}
       TYPEBOT_SURVEY_BASE_URL: ${TYPEBOT_SURVEY_BASE_URL:-https://survey.example.com/b2b-needs}
-      IGNORE_TIMEZONE_WINDOW: ${IGNORE_TIMEZONE_WINDOW:-true}
+      IGNORE_TIMEZONE_WINDOW: ${IGNORE_TIMEZONE_WINDOW:-false}
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+
+  enrichment-worker:
+    <<: *enricher
+    container_name: b2b-crm-enrichment-worker
+    command: ["python", "-m", "enricher.worker"]
+
+  acquisition-worker:
+    <<: *api
+    container_name: b2b-crm-acquisition-worker
+    ports: []
+    command: ["python", "-m", "api.jobs"]
 
   # ============================================================================
   # Module 4: Cold Email Rotation Engine & IMAP Reply Auto-Stop Worker
@@ -160,10 +221,17 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: *runtime
+      CRM_CONTACT_GRANTS: ${CRM_CONTACT_GRANTS:-}
+      MOCK_EMBEDDING: ${MOCK_EMBEDDING:-true}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-1536}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://b2b_crm:b2b_crm_dev_password@postgres:5432/b2b_crm}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       MAILER_DRY_RUN: ${MAILER_DRY_RUN:-true}
-      IGNORE_TIMEZONE_WINDOW: ${IGNORE_TIMEZONE_WINDOW:-true}
+      IGNORE_TIMEZONE_WINDOW: ${IGNORE_TIMEZONE_WINDOW:-false}
       MAILER_MIN_DELAY_SECONDS: ${MAILER_MIN_DELAY_SECONDS:-180}
       MAILER_MAX_DELAY_SECONDS: ${MAILER_MAX_DELAY_SECONDS:-480}
       MAILER_POLL_INTERVAL_SECONDS: ${MAILER_POLL_INTERVAL_SECONDS:-15}
@@ -189,7 +257,7 @@ services:
       API_INTERNAL_URL: http://api:8000
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
 
   # ============================================================================
   # V2.1 (Optional Profile): EvolutionAPI WhatsApp Gateway
@@ -207,14 +275,14 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: 8080
-      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:-change_me_evolution_key}
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:-}
       DATABASE_ENABLED: "false"
       CACHE_REDIS_ENABLED: "true"
       CACHE_REDIS_URI: ${REDIS_URL:-redis://redis:6379/0}
-      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_ENABLED: "false"
       WEBHOOK_GLOBAL_URL: http://api:8000/api/webhooks/evolution
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     volumes:
       - evolution_instances:/evolution/instances
 
@@ -228,7 +296,7 @@ services:
     profiles: ["esign"]
     restart: unless-stopped
     ports:
-      - "${DOCUSEAL_PORT:-3001}:3000"
+      - "127.0.0.1:${DOCUSEAL_PORT:-3001}:3000"
     volumes:
       - docuseal_data:/data
 

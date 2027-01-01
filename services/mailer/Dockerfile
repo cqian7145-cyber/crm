@@ -1,6 +1,8 @@
 FROM python:3.12-slim
 
 WORKDIR /app
+COPY requirements-phase0.lock /app/requirements-phase0.lock
+ENV PIP_CONSTRAINT=/app/requirements-phase0.lock
 
 COPY packages/core /app/packages/core
 COPY services/knowledge /app/services/knowledge
