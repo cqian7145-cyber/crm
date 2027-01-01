@@ -481,7 +481,13 @@ def run_waterfall_for_lead(
     verifier = verifier_client or EmailVerifierClient(
         os.getenv("EMAIL_VERIFIER_URL") or settings.email_verifier_url
     )
+    from b2b_core import policy
     use_mock = _resolve_mock_providers_flag(mock_providers)
+    if policy.mode(db)[0]!="DEMO":
+        policy.require(not lead.is_demo and not use_mock,"Live enrichment requires live inputs")
+        policy.sources(["enrichment"])
+    else:
+        use_mock=True
     target_titles = list(icp_config.target_buyer_titles or DEFAULT_TARGET_BUYER_TITLES)
     ttl_days = max(1, int(icp_config.waterfall_cache_ttl_days or 90))
 

@@ -73,7 +73,9 @@ def embed_texts(texts: list[str], *, mock: bool | None = None, dim: int | None =
     )
     api_key = (os.getenv("EMBEDDING_API_KEY") or settings.embedding_api_key or "").strip()
 
-    if use_mock or not api_key:
+    if not use_mock and not api_key:
+        raise ValueError('Embedding API key missing')
+    if use_mock:
         return [_deterministic_token_embedding(t, target_dim) for t in texts]
 
     base_url = (os.getenv("EMBEDDING_BASE_URL") or settings.resolved_embedding_base_url).rstrip("/")
@@ -92,15 +94,14 @@ def embed_texts(texts: list[str], *, mock: bool | None = None, dim: int | None =
             vectors: list[list[float]] = []
             for item in data:
                 emb = [float(x) for x in item["embedding"]]
-                if len(emb) < target_dim:
-                    emb.extend([0.0] * (target_dim - len(emb)))
-                elif len(emb) > target_dim:
-                    emb = emb[:target_dim]
+                if len(emb)!=target_dim or not all(math.isfinite(x) for x in emb):
+                    raise ValueError("Embedding shape or value invalid")
                 vectors.append(emb)
+            if [x["index"] for x in data]!=list(range(len(texts))):
+                raise ValueError("Incomplete embedding response")
             return vectors
     except Exception as exc:
-        logger.warning("Embedding API call failed (%s); falling back to deterministic mock embedding.", exc)
-        return [_deterministic_token_embedding(t, target_dim) for t in texts]
+        raise ValueError("Embedding provider failed, index not updated") from exc
 
 
 def embed_text(text: str, *, mock: bool | None = None, dim: int | None = None) -> list[float]:

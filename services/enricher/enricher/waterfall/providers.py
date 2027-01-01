@@ -75,48 +75,48 @@ class WebsiteTeamProvider(BaseContactProvider):
         seen_names: set[str] = set()
 
         try:
-            with httpx.Client(timeout=float(timeout_sec), follow_redirects=True) as client:
-                for path in TEAM_SUBPATHS:
-                    url = urljoin(root.rstrip("/") + "/", path.lstrip("/"))
-                    try:
-                        resp = client.get(url, headers={"User-Agent": "B2B-CRM-Enricher/3.1"})
-                        if resp.status_code >= 400 or not resp.text:
-                            continue
-                        visited.append(url)
-                        text = re.sub(r"<[^>]+>", " ", resp.text)
-                        text = re.sub(r"\s+", " ", text)
-
-                        # Direct non-role emails on the same domain
-                        page_emails = [
-                            e.lower()
-                            for e in EMAIL_RE.findall(text)
-                            if e.lower().endswith(f"@{domain}") and not is_role_email(e)
-                        ]
-
-                        for m in NAME_TITLE_RE.finditer(text):
-                            full_name = m.group(1).strip()
-                            title = m.group(2).strip(" .,-|")
-                            if full_name.lower() in seen_names:
-                                continue
-                            if not _match_target_titles(title, target_titles):
-                                continue
-                            seen_names.add(full_name.lower())
-                            first_lower = full_name.split()[0].lower()
-                            matched_email = next(
-                                (e for e in page_emails if first_lower in e.split("@")[0]),
-                                None,
-                            )
-                            candidates.append(
-                                ContactCandidate(
-                                    full_name=full_name,
-                                    job_title=title,
-                                    email=matched_email,
-                                    confidence_score=0.85 if matched_email else 0.65,
-                                    source_detail=f"team_page:{path}",
-                                )
-                            )
-                    except httpx.HTTPError:
+            from b2b_core.public_web import get_public
+            for path in TEAM_SUBPATHS:
+                url = urljoin(root.rstrip("/") + "/", path.lstrip("/"))
+                try:
+                    resp = get_public(url,float(timeout_sec))
+                    if resp.status_code >= 400 or not resp.text:
                         continue
+                    visited.append(url)
+                    text = re.sub(r"<[^>]+>", " ", resp.text)
+                    text = re.sub(r"\s+", " ", text)
+
+                    # Direct non-role emails on the same domain
+                    page_emails = [
+                        e.lower()
+                        for e in EMAIL_RE.findall(text)
+                        if e.lower().endswith(f"@{domain}") and not is_role_email(e)
+                    ]
+
+                    for m in NAME_TITLE_RE.finditer(text):
+                        full_name = m.group(1).strip()
+                        title = m.group(2).strip(" .,-|")
+                        if full_name.lower() in seen_names:
+                            continue
+                        if not _match_target_titles(title, target_titles):
+                            continue
+                        seen_names.add(full_name.lower())
+                        first_lower = full_name.split()[0].lower()
+                        matched_email = next(
+                            (e for e in page_emails if first_lower in e.split("@")[0]),
+                            None,
+                        )
+                        candidates.append(
+                            ContactCandidate(
+                                full_name=full_name,
+                                job_title=title,
+                                email=matched_email,
+                                confidence_score=0.85 if matched_email else 0.65,
+                                source_detail=f"team_page:{path}",
+                            )
+                        )
+                except httpx.HTTPError:
+                    continue
         except Exception as exc:
             return ProviderLookupResult(error=str(exc), raw_summary={"visited_urls": visited})
 

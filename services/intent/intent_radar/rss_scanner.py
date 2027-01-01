@@ -11,7 +11,6 @@ import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-import httpx
 
 from b2b_core.config import get_settings
 from b2b_core.enums import IntentSourcePlatform
@@ -141,12 +140,12 @@ def fetch_feed_signals(force_mock: bool | None = None, feed_urls: list[str] | No
         return []
 
     collected: list[dict[str, Any]] = []
-    with httpx.Client(timeout=15.0, follow_redirects=True, headers={"User-Agent": "B2B-Intent-Radar/2.2"}) as client:
-        for url in urls:
-            try:
-                resp = client.get(url)
-                resp.raise_for_status()
-                collected.extend(parse_rss_or_atom_xml(resp.text, url))
-            except Exception as exc:
-                logger.warning("Failed to fetch RSS feed %s: %s", url, exc)
+    from b2b_core.public_web import get_public
+    for url in urls:
+        try:
+            resp = get_public(url)
+            resp.raise_for_status()
+            collected.extend(parse_rss_or_atom_xml(resp.text, url))
+        except Exception as exc:
+            logger.warning("Failed to fetch RSS feed %s: %s", url, exc)
     return collected

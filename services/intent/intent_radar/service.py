@@ -56,6 +56,10 @@ def _parse_dt(value: dt.datetime | str | None) -> dt.datetime:
 
 def ingest_intent_signals(db: Session, items: list[RawSignalInput | dict[str, Any]]) -> dict[str, Any]:
     """Deduplicate by (source_platform, external_id), score via AI/Mock, and persist to intent_signals."""
+    from b2b_core import policy
+    demo=policy.mode(db)[0]=="DEMO"
+    if not demo:
+        policy.sources(["buyer_intent"])
     cfg = get_or_create_active_icp_config(db)
     keywords = list(cfg.intent_keywords or [])
 
@@ -102,6 +106,7 @@ def ingest_intent_signals(db: Session, items: list[RawSignalInput | dict[str, An
         )
 
         signal = IntentSignal(
+            research_origin="SIMULATED" if demo else "LIVE",
             source_platform=platform,
             external_id=ext_id[:255],
             source_url=source_url[:1024],
@@ -138,6 +143,13 @@ def scan_intent_feed(
     feed_urls: list[str] | None = None,
 ) -> dict[str, Any]:
     """Poll RSS feeds (or mock dataset) and ingest deduplicated, AI-scored signals."""
+    from b2b_core import policy
+    from b2b_core.config import get_settings
+    if policy.mode(db)[0]=="DEMO":
+        force_mock=True
+    else:
+        policy.sources(["buyer_intent"])
+        policy.require(not force_mock and not get_settings().mock_intent_feed,"Real feed required")
     raw_posts = fetch_feed_signals(force_mock=force_mock, feed_urls=feed_urls)
     return ingest_intent_signals(db, raw_posts)
 
@@ -173,7 +185,13 @@ def promote_signal_to_lead(db: Session, signal_id: uuid.UUID) -> tuple[IntentSig
     )
     passed_icp = signal.ai_intent_score >= cfg.min_score
 
+    from b2b_core import policy
+    demo=policy.mode(db)[0]=="DEMO"
+    if not demo:
+        policy.sources(["buyer_intent"])
+        policy.require(signal.research_origin=="LIVE","Only live signals can be promoted here")
     lead = Lead(
+        is_demo=demo,
         company_name=company_name,
         category=f"Intent Signal ({signal.source_platform})",
         source=f"intent_{signal.source_platform.lower()}",

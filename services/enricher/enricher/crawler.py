@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
 import html2text
-import httpx
+from b2b_core.public_web import get_public
 from bs4 import BeautifulSoup
 
 from enricher.email_extractor import ExtractedEmail, extract_emails_from_text
@@ -142,38 +142,9 @@ def discover_contact_about_links(base_url: str, html: str, limit: int = 2) -> li
     return discovered
 
 
-async def _fetch_page_crawl4ai(url: str, timeout_seconds: int) -> tuple[str, str]:
-    """Fetch a single URL using Crawl4AI AsyncWebCrawler, returning (html, markdown)."""
-    from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig  # type: ignore
-
-    browser_cfg = BrowserConfig(headless=True, verbose=False)
-    run_cfg = CrawlerRunConfig(
-        page_timeout=timeout_seconds * 1000,
-        excluded_tags=["nav", "footer", "script", "style", "aside"],
-        remove_overlay_elements=True,
-        verbose=False,
-    )
-    async with AsyncWebCrawler(config=browser_cfg) as crawler:
-        res = await crawler.arun(url=url, config=run_cfg)
-        html = getattr(res, "html", "") or ""
-        md_obj = getattr(res, "markdown", "") or ""
-        md = getattr(md_obj, "fit_markdown", None) or getattr(md_obj, "raw_markdown", None) or str(md_obj)
-        return html, md
-
-
 async def _fetch_page_httpx(url: str, timeout_seconds: int) -> tuple[str, str]:
-    """Lightweight HTTP fallback when headless Chromium isn't installed or site is static."""
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        )
-    }
-    async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True, headers=headers) as client:
-        resp = await client.get(url)
-        resp.raise_for_status()
-        html = resp.text
-        return html, clean_html_to_markdown(html)
+    resp = await asyncio.to_thread(get_public, url, timeout_seconds)
+    return resp.text, clean_html_to_markdown(resp.text)
 
 
 def _mock_site_crawl(base_url: str) -> SiteCrawlResult:
@@ -259,13 +230,6 @@ async def crawl_website(
         return _mock_site_crawl(base_url)
 
     async def fetch(target_url: str) -> tuple[str, str, bool]:
-        if prefer_crawl4ai:
-            try:
-                html, md = await _fetch_page_crawl4ai(target_url, timeout_seconds)
-                if html or md:
-                    return html, md, True
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Crawl4AI failed for %s (%s); falling back to httpx", target_url, exc)
         html, md = await _fetch_page_httpx(target_url, timeout_seconds)
         return html, md, False
 

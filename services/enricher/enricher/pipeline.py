@@ -111,7 +111,20 @@ async def enrich_lead_async(
     target_industry: str | None = None,
     llm_config: ResolvedLLMConfig | None = None,
 ) -> EnrichLeadSummary:
+    from b2b_core import policy
+    live=policy.mode(db)[0]!="DEMO"
     settings = get_settings()
+    if live:
+        policy.sources(["company_website"])
+        policy.require(not lead.is_demo and not mock_llm and not settings.mock_llm,"Live research requires live inputs")
+        if lead.task_id:
+            from b2b_core.models import AcquisitionTask
+            task=db.get(AcquisitionTask,lead.task_id)
+            policy.require(task and task.source_policy==policy.sources(task.sources_json),"Task source permission changed")
+        llm_config=resolve_llm_config(db)
+        policy.require(llm_config.api_key,"Missing research provider key")
+    else:
+        mock_llm=True
     icp_config = get_or_create_active_icp_config(db)
     resolved_llm = llm_config if llm_config is not None else (
         resolve_llm_config(db) if (my_product or target_industry) else None
@@ -150,6 +163,11 @@ async def enrich_lead_async(
         review_count=lead.review_count,
     )
 
+    from enricher.crawler import _is_reserved_example_host
+    simulated=ice.llm_model=="mock-llm" or lead.is_demo or (website_url and _is_reserved_example_host(website_url))
+    lead.research_origin="SIMULATED" if simulated or not live else "LIVE"
+    if simulated and resolved_llm and resolved_llm.runtime_mode!="DEMO":
+        raise ValueError("Live research requires a real provider")
     effective_passed = ice.icp_passed or bool(lead.icp_override)
     lead.icp_score = ice.icp_score
     lead.customer_type = ice.customer_type
@@ -241,6 +259,9 @@ async def enrich_lead_async(
             existing.status = v.status
             existing.verified_at = now
 
+        if resolved_llm and resolved_llm.runtime_mode!="DEMO" and any(v.mocked for v in verifications):
+            lead.research_origin="SIMULATED"
+            raise ValueError("Live verification requires a real provider")
         best_email = pick_best_verified_email(verifications)
         if not effective_passed:
             lead.status = LeadStatus.LOW_FIT.value
@@ -255,7 +276,7 @@ async def enrich_lead_async(
         db.flush()
 
         # Step 3 (V3.1): Automatic BYOK cost-ordered waterfall if lead hits high-ICP + role/no-email gate
-        if effective_passed and auto_waterfall:
+        if effective_passed and auto_waterfall and (not live or not settings.mock_enrich_providers):
             from enricher.waterfall.orchestrator import run_waterfall_for_lead
 
             wf_res = run_waterfall_for_lead(
