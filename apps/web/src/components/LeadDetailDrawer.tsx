@@ -279,6 +279,12 @@ export function LeadDetailDrawer({
                 <h2 className="text-base font-semibold text-zinc-900 truncate">
                   {currentLead.company_name}
                 </h2>
+                {currentLead.notes?.includes("[Buyer Studio ") && (
+                  <details className="w-full text-xs text-teal-800">
+                    <summary>买家工作台同步记录</summary>
+                    <div className="whitespace-pre-wrap">{currentLead.notes.split("\n").filter(line=>line.startsWith("[Buyer Studio ")).join("\n")}</div>
+                  </details>
+                )}
                 {currentLead.is_demo && <Badge variant="warning">演示数据</Badge>}
                 {currentLead.customer_type && (
                   <Badge variant="info">{currentLead.customer_type}</Badge>

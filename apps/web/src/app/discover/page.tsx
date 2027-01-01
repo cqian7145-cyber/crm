@@ -63,6 +63,10 @@ export default function DiscoverPage() {
     try {
       const detail = await api.getTaskDetail(taskId);
       setSelectedTask(detail);
+      const query = new URLSearchParams(location.search);
+      if(query.get("task")===taskId && query.get("lead")){
+        setDrawerLead(detail.leads.find(l=>l.id===query.get("lead"))||null);
+      }
     } catch {
       setSelectedTask(null);
     }
@@ -80,7 +84,8 @@ export default function DiscoverPage() {
       const list = await api.getTasks(params);
       setTasks(list);
       if (list.length > 0) {
-        await loadTaskDetail(list[0].id);
+        const requested=new URLSearchParams(location.search).get("task");
+        await loadTaskDetail(requested && /^[a-f0-9-]{36}$/i.test(requested) && filterMode==="all"?requested:list[0].id);
       } else {
         setSelectedTask(null);
       }
@@ -348,6 +353,8 @@ export default function DiscoverPage() {
                     : "单次任务产出"}
                 </span>
                 {selectedTask && taskStatusBadge(selectedTask.status)}
+                {selectedTask && !selectedTask.is_demo && ["COMPLETED","PARTIAL_FAILED"].includes(selectedTask.status) &&
+                  <Link className="text-teal-800 underline" href={"/buyers?task="+selectedTask.id}>关联买家工作台 →</Link>}
               </div>
               {selectedTask && (
                 <div className="text-[11px] text-zinc-500 mt-0.5">

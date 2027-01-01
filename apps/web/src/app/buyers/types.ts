@@ -115,6 +115,14 @@ type Evidence = {
   registration: string;
 };
 export type Detail = {
+  crm: {
+    id: string;
+    task: string;
+    status: string;
+    icp: number | null;
+    intent: string;
+    action?: string;
+  }[];
   product: Product;
   blocked: boolean;
   evidence: Evidence;
@@ -128,6 +136,7 @@ export type Detail = {
     due?: string;
   };
   match: {
+    report?: import("./IntelligencePanel").Report;
     draft?: { id: string; text: string; engine: string; approved: boolean };
   };
   history: {

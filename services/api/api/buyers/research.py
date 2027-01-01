@@ -9,6 +9,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from b2b_core import policy
 from b2b_core.models import AcquisitionTask, Lead
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -68,6 +69,7 @@ class Observation(Form):
     spec: str = ""
     intent: Literal["unknown", "inquiry", "sample", "positive"] = "unknown"
     trade_ref: str = ""
+    supplier: str = ""
 
 
 def norm(value):
@@ -175,17 +177,30 @@ def assess(p, row):
     }
 
 
+def licensed(task):
+    if not task or task.is_demo or task.status not in ("COMPLETED", "PARTIAL_FAILED"):
+        return False
+    try:
+        return task.source_policy == policy.sources(task.sources_json)
+    except policy.PolicyDenied:
+        return False
+
+
 def legacy(s, b):
     s.admin()
     require(s.m.workspace == os.getenv("BUYER_LEGACY_WORKSPACE"), "未启用旧库导入", 403)
     task = s.db.get(AcquisitionTask, b.legacy_task) if b.legacy_task else None
     require(
-        task and not task.is_demo and task.status in ("COMPLETED", "PARTIAL_FAILED"),
-        "只允许已结束的真实任务",
+        licensed(task) and not b.exportable,
+        "只允许授权有效的已结束真实任务，旧库记录不能直接导出",
     )
     leads = s.db.scalars(
         select(Lead)
-        .where(Lead.task_id == task.id, Lead.is_demo.is_(False))
+        .where(
+            Lead.task_id == task.id,
+            Lead.is_demo.is_(False),
+            Lead.research_origin == "LIVE",
+        )
         .order_by(Lead.id)
     ).all()
     aliases = {
@@ -196,6 +211,7 @@ def legacy(s, b):
     require(norm(task.country_market) in aliases[b.market], "请核对旧任务市场")
     return [
         {
+            "crm_lead": str(l.id),
             "name": l.company_name,
             "observed": l.created_at.date(),
             "url": l.website_url or "",
@@ -244,6 +260,7 @@ def parse(s, b):
     rows = []
     for i, r in enumerate(raw, 2):
         try:
+            crm = r.pop("crm_lead", None) if b.kind == "legacy" else None
             o = Observation.model_validate(r)
         except ValidationError as e:
             raise HTTPException(
@@ -252,10 +269,11 @@ def parse(s, b):
         require(o.observed <= now().date(), f"第 {i} 行日期晚于今天", 422)
         require(not o.url or domain(o.url), f"第 {i} 行网址无效", 422)
         require(
-            o.registration or o.address or (o.email and o.url),
+            crm or o.registration or o.address or (o.email and o.url),
             f"第 {i} 行缺少注册号、地址或网站与邮箱组合",
             422,
         )
+        require(not o.supplier or b.kind == "trade", "供应商关系需使用贸易记录", 422)
         if b.kind == "trade":
             require(
                 o.trade_ref and o.role in ("importer", "distributor"),
@@ -266,12 +284,17 @@ def parse(s, b):
             **o.model_dump(mode="json"), market=b.market, source=b.source, kind=b.kind
         )
         key = identity(b.market, row, source)
+        if crm:
+            row["crm_lead"] = crm
+            row["crm_task"] = str(b.legacy_task)
+            if not (o.url and o.address):
+                key = digest("crm", crm)
         rows.append((key, row))
     return source, rows
 
 
-def collect(s, b):
-    source, rows = parse(s, b)
+def collect(s, b, *, prepared=None, commit=True):
+    source, rows = prepared if prepared is not None else parse(s, b)
     product = b.product.model_dump()
     fingerprint = digest(source, rows, product, b.cost, b.budget, b.legacy_task)
     task = digest(s.m.user, b.request_id)
@@ -302,7 +325,7 @@ def collect(s, b):
             {
                 "name": b.source,
                 "license": b.license_ref,
-                "kind": b.kind,
+                "kind": rows[0][1]["kind"],
                 "exportable": b.exportable,
                 "registered_by": s.m.user,
             },
@@ -372,7 +395,8 @@ def collect(s, b):
             "by": s.m.user,
         },
     )
-    s.db.commit()
+    if commit:
+        s.db.commit()
     return {"task": task}
 
 

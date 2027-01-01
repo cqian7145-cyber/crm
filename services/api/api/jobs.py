@@ -155,10 +155,15 @@ def execute(task_id=None):
 def main():
     from b2b_core.policy import validate_startup
 
+    from api.buyers.discovery import tick
+
     validate_startup()
     while True:
         try:
-            if not execute():
+            ran = execute()
+            with SessionLocal() as db:
+                searched = tick(db)
+            if not ran and not searched:
                 time.sleep(1)
         except Exception as exc:
             logger.error("Queue unavailable: %s", type(exc).__name__)

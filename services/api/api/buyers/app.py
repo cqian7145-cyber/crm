@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from api.access import BodyLimit
 from b2b_core.policy import validate_startup
 
-from .quotes import router
+from .intelligence import router
 
 app = FastAPI(title="Buyer Studio")
 validate_startup()

@@ -1,10 +1,12 @@
 import { Account, Call, Detail, Quote, Run, money, save, stage } from "./types";
+import { IntelligencePanel } from "./IntelligencePanel";
 export function AccountPanel({
   a,
   d,
   call,
   run,
   refresh,
+  visit,
   admin,
   write,
 }: {
@@ -12,6 +14,7 @@ export function AccountPanel({
   d: Detail;
   call: Call;
   run: Run;
+  visit: (id: string, batch: string) => Promise<void>;
   refresh: (removed?: boolean) => Promise<void>;
   admin: boolean;
   write: boolean;
@@ -105,7 +108,7 @@ export function AccountPanel({
                 onClick={() => {
                   if (
                     confirm(
-                      "将该企业、业务邮箱及网站域名加入本工作区拒绝名单？",
+                      "将该企业、邮箱和域名加入拒绝名单，并停用已关联的 CRM 线索？",
                     )
                   )
                     act("refused");
@@ -131,6 +134,9 @@ export function AccountPanel({
           </div>
         )}
       </section>
+      <IntelligencePanel
+        {...{ a, d, call, run, refresh, admin, write, visit }}
+      />
       <section>
         <h2>跟进与许可</h2>
         <p>

@@ -223,7 +223,7 @@ def test_quote_and_ambiguous_submission(api, monkeypatch):
     assert "&lt;Lab&gt;" in api(route)["html"] and "452.00" in api(route)["html"]
     submit = {"action": "submit", "number": q["number"]}
     api(route, submit, code=503)
-    monkeypatch.setattr("api.buyers.quotes.policy.external",lambda *args: None)
+    monkeypatch.setattr("api.buyers.quotes.policy.external", lambda *args: None)
     monkeypatch.setenv("BUYER_DOCUSEAL_URL", "https://test.invalid")
     monkeypatch.setenv("BUYER_DOCUSEAL_KEY", "test")
 
@@ -297,3 +297,320 @@ def test_localized_market_and_privileges(api, monkeypatch):
     b["market"] = "HK"
     commit(api, b)
     assert api()["accounts"][0]["points"]["品类"] == 30
+
+
+def discovery_grants(monkeypatch):
+    monkeypatch.setenv("BUYER_DISCOVERY_WORKSPACES", "one")
+    monkeypatch.setenv("CRM_KILL_SWITCH", "false")
+    monkeypatch.setenv(
+        "CRM_SOURCE_GRANTS",
+        json.dumps(
+            {
+                k: dict(reference="test-reference", research=True, until="2099-01-01")
+                for k in (
+                    "sg_acra",
+                    "sg_gebiz",
+                    "buyer_ai",
+                    "company_website",
+                    "serper_places",
+                    "google_maps",
+                )
+            }
+        ),
+    )
+
+
+def search(**kw):
+    return dict(
+        dict(source="sg_acra", market="SG", keyword="nail", product=batch()["product"]),
+        **kw,
+    )
+
+
+def test_discovery_permissions_dedup_and_recovery(api, monkeypatch):
+    from api.buyers import connectors
+
+    discovery_grants(monkeypatch)
+    api("/discovery", search(), user="b", code=403)
+    api("/discovery", search(), user="e", code=403)
+    api("/discovery", search(market="MY"), code=422)
+    records = [
+        dict(uen="A1", uen_status_desc="Registered", entity_name="Nail Supply"),
+        dict(uen="A2", uen_status_desc="Deregistered", entity_name="Nail Test"),
+    ]
+    monkeypatch.setattr(connectors, "download", lambda spec, page: records)
+    first = api("/discovery", search(daily=True))
+    assert first["added"] == 1 and first["filtered"] == 1
+    job = api("/discovery")["jobs"][0]
+    assert job["next_run"] and not job["running"]
+    path = "/discovery/" + job["id"]
+    assert api(path + "/run", {})["repeated"] == 1
+    assert api()["plan"]["used"] == 1
+    assert api()["accounts"][0]["intent"] == "unknown"
+    api(
+        "/export",
+        {"task": first["task"], "ids": [api()["accounts"][0]["id"]]},
+        code=403,
+    )
+    records[0]["reg_street_name"] = "East"
+    changed = api(path + "/run", {})
+    assert changed["added"] == 0 and changed["observations"] == 1
+
+    def offline(*args):
+        raise httpx.ConnectError("no secret in response")
+
+    monkeypatch.setattr(connectors, "download", offline)
+    assert "无法连接" in api(path + "/run", {})["error"]
+    assert api()["plan"]["used"] == 2
+    monkeypatch.setenv("CRM_KILL_SWITCH", "true")
+    api(path + "/run", {}, code=403)
+    api(path, method="DELETE")
+    assert not api("/discovery")["jobs"]
+
+
+def test_graph_uses_real_edges_not_fit(api, monkeypatch):
+    from api.buyers import connectors
+
+    discovery_grants(monkeypatch)
+    records = [
+        dict(
+            agency=k,
+            tender_no="T-" + k,
+            tender_detail_status="Awarded by Items",
+            award_date="2/1/2021",
+            tender_description="Supply of furniture",
+            supplier_name="Supplier ABC",
+            awarded_amt="3400",
+        )
+        for k in ["First", "Second"]
+    ]
+    monkeypatch.setattr(connectors, "download", lambda spec, page: records)
+    result = api("/discovery", search(source="sg_gebiz", keyword="furniture"))
+    task = result["task"]
+    a, b = api()["accounts"]
+    url = "/accounts/" + a["id"]
+    net = url + "/network?task=" + task
+    graph = api(net)
+    assert len(graph["edges"]) == 2
+    assert graph["similar"][0]["id"] == b["id"]
+    assert {e["supplier"] for e in graph["edges"]} == {"Supplier ABC"}
+    assert all(e["name"] != "Supplier ABC" for e in graph["edges"])
+    report = api(url + "/research", {"task": task})
+    assert "历史采购" in report["intent"] and report["basis"] == "E1"
+    api(net, user="b", code=404)
+    action = "/accounts/" + b["id"] + "/activity"
+    api(action, dict(task=task, event="claim"))
+    assert not api(net, user="e")["similar"]
+    api(action, dict(task=task, event="refused"))
+    assert not api(net)["similar"] and len(api(net)["edges"]) == 1
+
+
+def test_ai_grounding_and_freshness(api, monkeypatch):
+    from api.buyers import analysis
+
+    discovery_grants(monkeypatch)
+    task = commit(api, batch())
+    path = "/accounts/" + api()["accounts"][0]["id"]
+    body = dict(task=task, website=True, ai=True)
+    api(path + "/research", body, user="e", code=403)
+    for key, value in dict(
+        URL="https://ai.example/chat", KEY="fake", MODEL="test"
+    ).items():
+        monkeypatch.setenv("BUYER_AI_" + key, value)
+    monkeypatch.setattr(
+        analysis,
+        "get_public",
+        lambda url, timeout: httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            headers={"content-type": "text/html"},
+            text="<script>untrusted</script><p>Lab sells LED lamps in bulk. Email team@lab.example</p>",
+        ),
+    )
+    quotes = ["fabricated", "lamp"]
+
+    def model(url, **kwargs):
+        messages = kwargs["json"]["messages"]
+        assert "team@" not in str(messages) and "untrusted" not in str(messages)
+        content = json.dumps(
+            dict(
+                findings=[
+                    dict(
+                        evidence="E1",
+                        quote=quotes.pop(0),
+                        hypothesis="可能有灯具需求",
+                        verify="是否需要灯具？",
+                        dimension="采购",
+                    )
+                ]
+            )
+        )
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": content}}]},
+        )
+
+    monkeypatch.setattr(analysis.httpx, "post", model)
+    assert api(path + "/research", body)["warnings"]
+    report = api(path + "/research", body)
+    assert report["engine"] == "test" and not report["warnings"]
+    assert api(path + "/research", body) == report
+    assert "导入声明" in report["intent"]
+    for event in ["consent", "sample"]:
+        api(path + "/activity", dict(task=task, event=event, note="confirmed"))
+    assert "report" not in api(path + "?task=" + task)["match"]
+    assert "近期记录" in api(path + "/research", {"task": task})["intent"]
+    api(path + "/activity", dict(task=task, event="refused"))
+    api(path + "/research", {"task": task}, code=403)
+
+
+def test_serper_limits_and_no_fake_fallback(api, monkeypatch):
+    from api.buyers import connectors
+
+    discovery_grants(monkeypatch)
+    query = search(source="serper_places", limit=1)
+    api("/discovery", query, code=403)
+    monkeypatch.setenv("SERPER_API_KEY", "local-test")
+    monkeypatch.setattr(connectors, "download", lambda spec, page: [])
+    assert api("/discovery", query)["added"] == 0 and not api()["accounts"]
+    monkeypatch.setattr(
+        connectors,
+        "download",
+        lambda spec, page: [
+            dict(
+                title="Nails " + name,
+                address=name,
+                type="salon",
+                website="javascript:void(0)",
+            )
+            for name in ["East", "West"]
+        ],
+    )
+    assert api("/discovery", query)["added"] == 1
+    assert api("/discovery", query)["added"] == 1
+    assert len(api()["accounts"]) == 2
+    a = api()["accounts"][0]
+    assert not api("/accounts/" + a["id"] + "?task=" + a["task"])["evidence"]["url"]
+
+
+def test_postgres_crm_bridge_and_recurring_lease(monkeypatch):
+    """Use an isolated workspace and remove its rows even if assertions fail."""
+    import os
+    import uuid
+
+    if not os.getenv("DATABASE_URL"):
+        pytest.skip("Requires an isolated migrated PostgreSQL database")
+    from api.buyers import connectors, discovery
+    from b2b_core.database import SessionLocal
+    from b2b_core.models import AcquisitionTask, Lead
+    from b2b_core.policy import sources
+
+    discovery_grants(monkeypatch)
+    workspace = "test_" + uuid.uuid4().hex
+    token = uuid.uuid4().hex
+    monkeypatch.setenv(
+        "BUYER_MEMBERS",
+        json.dumps({token: dict(user="local", role="admin", workspace=workspace)}),
+    )
+    monkeypatch.setenv("BUYER_LEGACY_WORKSPACE", workspace)
+    monkeypatch.setenv("BUYER_DISCOVERY_WORKSPACES", workspace)
+    calls = []
+
+    def page(spec, index):
+        calls.append(index)
+        return [dict(uen="A1", uen_status_desc="Registered", entity_name="Nail Test")]
+
+    monkeypatch.setattr(connectors, "download", page)
+    tid = uuid.uuid4()
+    lid = uuid.uuid4()
+    with SessionLocal() as db:
+        try:
+            db.add(
+                AcquisitionTask(
+                    id=tid,
+                    country_market="Singapore",
+                    target_industry="salon",
+                    my_product="test",
+                    status="COMPLETED",
+                    is_demo=False,
+                    sources_json=["google_maps"],
+                    source_policy=sources(["google_maps"]),
+                )
+            )
+            db.flush()
+            db.add(
+                Lead(
+                    id=lid,
+                    company_name="CRM test",
+                    task_id=tid,
+                    is_demo=False,
+                    research_origin="LIVE",
+                    notes="keep",
+                )
+            )
+            db.add(
+                Lead(
+                    company_name="excluded",
+                    task_id=tid,
+                    is_demo=False,
+                    research_origin="UNVERIFIED",
+                )
+            )
+            db.commit()
+            with TestClient(
+                app, headers={"Authorization": "Bearer " + token}
+            ) as client:
+
+                def call(path="", body=None):
+                    res = client.request(
+                        "POST" if body else "GET", ROOT + path, json=body
+                    )
+                    assert res.status_code == 200, res.text
+                    return res.json()
+
+                assert str(tid) in {item["id"] for item in call("/discovery")["legacy"]}
+                body = dict(
+                    batch(kind="legacy", legacy_task=str(tid)), exportable=False
+                )
+                preview = call("/import", body)
+                assert preview["total"] == 1
+                task = call("/import", dict(body, preview_hash=preview["hash"]))["task"]
+                path = "/accounts/" + call()["accounts"][0]["id"]
+                assert call(path + "?task=" + task)["crm"][0]["id"] == str(lid)
+                for _ in range(2):
+                    call(path + "/crm", dict(task=task))
+                call(path + "/activity", dict(task=task, event="refused"))
+                lead = db.get(Lead, lid)
+                assert (
+                    lead.status == "DISQUALIFIED"
+                    and lead.notes.startswith("keep")
+                    and lead.notes.count("[Buyer Studio") == 1
+                )
+                assert call("/discovery", search(daily=True))["added"] == 1
+                table = T["search"]
+
+                def expire():
+                    db.execute(
+                        table.update()
+                        .where(table.c.workspace == workspace)
+                        .values(next_run=now() - timedelta(minutes=2), lease="lost")
+                    )
+                    db.commit()
+
+                expire()
+                assert discovery.tick(db, workspace=workspace)
+                assert not discovery.tick(db, workspace=workspace) and calls == [0, 0]
+                expire()
+                monkeypatch.setenv("CRM_SOURCE_GRANTS", "{}")
+                assert discovery.tick(db, workspace=workspace)
+                assert calls == [0, 0]
+                assert call("/discovery")["jobs"][0]["runs"][0]["error"]
+                assert not call("/discovery")["legacy"]
+        finally:
+            db.rollback()
+            for table in reversed(T["account"].metadata.sorted_tables):
+                db.execute(table.delete().where(table.c.workspace == workspace))
+            db.execute(sa.delete(Lead).where(Lead.task_id == tid))
+            db.execute(sa.delete(AcquisitionTask).where(AcquisitionTask.id == tid))
+            db.commit()

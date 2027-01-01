@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Account, Board, Call, Detail, Run, save, money, stage } from "./types";
+import { DiscoveryPanel } from "./DiscoveryPanel";
 import { ImportPanel } from "./ImportPanel";
 import { AccountPanel } from "./AccountPanel";
 import styles from "./studio.module.css";
@@ -62,6 +63,7 @@ export default function Buyers() {
     setSelected(undefined);
     const a = data.accounts.find((x) => x.id === focus);
     if (a) await openAccount(a);
+    return data;
   }
   async function openAccount(a: Account) {
     setSelected({
@@ -104,7 +106,13 @@ export default function Buyers() {
             <div className="flex flex-wrap items-center gap-2">
               {board.member.workspace} / {board.member.user} ·{" "}
               {board.member.role}
-              <button onClick={() => run(() => load(task, selected?.a.id))}>
+              <button
+                onClick={() =>
+                  run(async () => {
+                    await load(task, selected?.a.id);
+                  })
+                }
+              >
                 刷新
               </button>
               <button onClick={() => window.location.reload()}>退出</button>
@@ -128,9 +136,13 @@ export default function Buyers() {
               onSubmit={(ev) => {
                 ev.preventDefault();
                 run(async () => {
-                  await load("");
-                  if (new URLSearchParams(location.search).has("task"))
-                    setTab("导入");
+                  const initial = await load("");
+                  if (
+                    initial.member.role === "admin" &&
+                    (!initial.accounts.length ||
+                      new URLSearchParams(location.search).has("task"))
+                  )
+                    setTab("自动发现");
                 });
               }}
             >
@@ -172,18 +184,37 @@ export default function Buyers() {
               ))}
             </div>
             <nav className="flex gap-2 flex-wrap">
-              {["客户", ...(write ? ["导入"] : []), "观察", "质量与费用"].map(
-                (v) => (
-                  <button
-                    key={v}
-                    data-primary={tab === v || undefined}
-                    onClick={() => change(v)}
-                  >
-                    {v}
-                  </button>
-                ),
-              )}
+              {[
+                "客户",
+                ...(admin ? ["自动发现"] : []),
+                ...(write ? ["导入"] : []),
+                "观察",
+                "质量与费用",
+              ].map((v) => (
+                <button
+                  key={v}
+                  data-primary={tab === v || undefined}
+                  onClick={() => change(v)}
+                >
+                  {v}
+                </button>
+              ))}
             </nav>
+            {admin && tab === "自动发现" && (
+              <DiscoveryPanel
+                board={board}
+                call={call}
+                run={run}
+                refresh={async () => {
+                  await load("");
+                }}
+                open={async (id) => {
+                  await load(id);
+                  setFilter("");
+                  setTab("客户");
+                }}
+              />
+            )}
             {tab === "导入" && write && (
               <section>
                 <ImportPanel
@@ -203,7 +234,11 @@ export default function Buyers() {
                 <select
                   aria-label="选择来源批次"
                   value={task}
-                  onChange={(e) => run(() => load(e.target.value))}
+                  onChange={(e) =>
+                    run(async () => {
+                      await load(e.target.value);
+                    })
+                  }
                 >
                   <option value="">全部批次 · 每家取最近观察</option>
                   {board.tasks.map((t) => (
@@ -230,7 +265,11 @@ export default function Buyers() {
                     {board.due.map((d) => (
                       <button
                         key={d.account}
-                        onClick={() => run(() => load("", d.account))}
+                        onClick={() =>
+                          run(async () => {
+                            await load("", d.account);
+                          })
+                        }
                       >
                         {d.name} · {d.next_action} · {d.due}
                       </button>
@@ -310,15 +349,19 @@ export default function Buyers() {
                   {selected && (
                     <div className="lg:col-span-3 min-w-0">
                       <AccountPanel
-                        key={selected.a.id}
+                        key={selected.a.id + selected.a.task + selected.a.label}
+                        visit={async (id, batch) => {
+                          setFilter("");
+                          await load(batch, id);
+                        }}
                         {...selected}
                         call={call}
                         run={run}
                         write={write}
                         admin={admin}
-                        refresh={(removed) =>
-                          load(task, removed ? "" : selected.a.id)
-                        }
+                        refresh={async (removed) => {
+                          await load(task, removed ? "" : selected.a.id);
+                        }}
                       />
                     </div>
                   )}

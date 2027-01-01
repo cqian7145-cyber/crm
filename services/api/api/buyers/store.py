@@ -9,12 +9,14 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 from b2b_core.buyer_schema_v1 import tables
+from b2b_core.buyer_search_schema import search_table
 from b2b_core.database import get_db
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 T = tables(sa.MetaData())
+T["search"] = search_table(T["account"].metadata)
 
 
 def now():

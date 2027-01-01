@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Board, Call, Preview, Run, save } from "./types";
 const header =
-  "name,observed,url,address,role,registration,category,outlets,need,spec,email,intent,trade_ref";
+  "name,observed,url,address,role,registration,category,outlets,need,spec,email,intent,trade_ref,supplier";
 export function ImportPanel({
   board,
   call,
@@ -157,7 +157,7 @@ export function ImportPanel({
             行。填写名称、观察日期及注册号或地址。采购角色可填
             importer、distributor、hq、school、store、unknown。
             {kind === "trade"
-              ? "贸易来源另需 trade_ref 和进口或分销角色。"
+              ? "贸易来源另需 trade_ref 和进口或分销角色。填写 supplier 可生成采购关系。"
               : ""}
           </p>
         </>
@@ -170,7 +170,7 @@ export function ImportPanel({
         <label>
           <input
             type="checkbox"
-            disabled={board.member.role !== "admin"}
+            disabled={board.member.role !== "admin" || kind === "legacy"}
             name="exportable"
           />{" "}
           许可包含导出

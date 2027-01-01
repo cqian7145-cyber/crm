@@ -22,6 +22,7 @@ import { OnboardingModal } from "@/components/OnboardingModal";
 const NAV_ITEMS = [
   { href: "/", label: "工作台", sub: "找客户 · 研究 · 方案", icon: LayoutDashboard },
   { href: "/discover", label: "客户发现", sub: "任务记录与数据源", icon: Compass },
+  { href: "/buyers", label: "买家工作台", sub: "自动发现 · 研究 · 采购图谱", icon: Users },
   { href: "/leads", label: "客户资产库", sub: "企业列表与详情抽屉", icon: Users },
   { href: "/outreach", label: "AI 营销中心", sub: "发信队列与回复审核", icon: Send },
   { href: "/settings", label: "集成与设置", sub: "模式切换与 API 配置", icon: Settings },

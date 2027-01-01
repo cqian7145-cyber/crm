@@ -12,6 +12,7 @@ from pydantic import Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from . import bridge
 from .research import PACKS, Batch, Form, assess, collect, domain, norm, select_watch
 from .store import Store, digest, now, require, session
 
@@ -44,12 +45,19 @@ def blocked(s, a):
     if any(s.find("suppression", id=k) for k in keys):
         return True
     if s.m.workspace == os.getenv("BUYER_LEGACY_WORKSPACE"):
+        crm = bridge.leads(s, a["id"], safety=True)
+        if any(l.status == "DISQUALIFIED" or l.wa_status == "OPTED_OUT" for l in crm):
+            return True
+        emails.update(norm(l.primary_email) for l in crm if l.primary_email)
+        domains.update(e.split("@")[-1] for e in emails)
+        phones = {l.phone_e164 for l in crm if l.phone_e164}
         return (
             s.db.scalar(
                 select(SuppressionEntry.id)
                 .where(
                     or_(
                         func.lower(SuppressionEntry.email).in_(emails),
+                        SuppressionEntry.phone_e164.in_(phones),
                         func.lower(SuppressionEntry.domain).in_(domains),
                     )
                 )
@@ -199,10 +207,17 @@ def detail(aid: str, task: str, s: Annotated[Store, Depends(session)]):
     a = s.get("account", aid)
     t, m, e = match_info(s, aid, task)
     op = s.find("opportunity", account=aid)
+    match = dict(m["data"])
+    if "report" in match:
+        from .analysis import fingerprint
+
+        if blocked(s, a) or match["report"]["key"] != fingerprint(s, aid, task, m):
+            match.pop("report")
     return {
         "account": present(a),
+        "crm": bridge.snapshot(s, aid),
         "product": t["product"],
-        "match": m["data"],
+        "match": match,
         "evidence": present(e),
         "opportunity": op["data"] if op else {},
         "blocked": blocked(s, a),
@@ -368,6 +383,7 @@ def activity(aid: str, b: Action, s: Annotated[Store, Depends(session)]):
         for key in identifiers(s, a)[2]:
             if not s.find("suppression", id=key):
                 s.add("suppression", {"reason": "refused"}, id=key)
+        bridge.refuse(s, aid)
         op = {"stage": "refused"}
     elif ev == "done":
         op.update(due=None, next_action="")
