@@ -92,7 +92,7 @@ def _check_email_verifier() -> dict[str, Any]:
                 mock_smtp = body.get("mock_smtp_check", True)
                 return {
                     "target": "email_verifier",
-                    "ok": True,
+                    "ok": mock_smtp is False,
                     "latency_ms": latency,
                     "message": (
                         f"Go 验邮服务在线（{base_url}，当前为"
@@ -204,7 +204,7 @@ def _check_discovery(db: Session) -> dict[str, Any]:
                     latency = int((time.perf_counter() - t0) * 1000)
                     return {
                         "target": "discovery",
-                        "ok": resp.status_code < 500,
+                        "ok": 200 <= resp.status_code < 300,
                         "latency_ms": latency,
                         "message": f"Gosom Sidecar 可访问（HTTP {resp.status_code}）",
                         "details": {"provider": "gosom", "sidecar_url": sidecar_url},
@@ -529,6 +529,20 @@ def get_system_settings(db: Session = Depends(get_db)):
     return _hydrate_settings_response(db, row)
 
 
+def validate_live_settings(db,mode):
+    from b2b_core import policy
+    policy.readiness(mode)
+    cfg=get_settings()
+    policy.require(not cfg.mock_llm and not cfg.mock_smtp_check,"请关闭模拟研究和模拟验邮后再切换")
+    policy.sources(["google_maps","company_website"])
+    policy.require(resolve_llm_config(db).is_configured,"缺少研究模型密钥")
+    for probe in (_check_discovery, _check_llm):
+        policy.require(probe(db)["ok"],"请检查采集服务与大模型连接")
+    policy.require(_check_email_verifier()["ok"],"需要真实验邮服务")
+    if mode=="LIVE_FULL":
+        policy.require(not cfg.mailer_dry_run and _check_sending_accounts(db)["ok"],"需要正式发件箱")
+
+
 @router.put("/api/settings", response_model=SystemSettingsOut)
 def update_system_settings(payload: SystemSettingsUpdateIn, db: Session = Depends(get_db)):
     row = get_or_create_system_settings(db)
@@ -537,6 +551,8 @@ def update_system_settings(payload: SystemSettingsUpdateIn, db: Session = Depend
         mode = payload.runtime_mode.strip().upper()
         if mode not in {m.value for m in RuntimeMode}:
             raise HTTPException(status_code=400, detail=f"Invalid runtime_mode: {mode}")
+        from b2b_core.policy import readiness
+        readiness(mode)
         row.runtime_mode = mode
 
     if payload.onboarding_completed is not None:
@@ -601,6 +617,9 @@ def update_system_settings(payload: SystemSettingsUpdateIn, db: Session = Depend
     elif payload.webhook_secret is not None and payload.webhook_secret.strip():
         row.webhook_secret_enc = encrypt_secret(payload.webhook_secret)
 
+    if row.runtime_mode != "DEMO":
+        db.flush()
+        validate_live_settings(db,row.runtime_mode)
     db.commit()
     db.refresh(row)
     return _hydrate_settings_response(db, row)
@@ -630,13 +649,25 @@ def test_connection(payload: ConnectionTestIn, db: Session = Depends(get_db)):
         and checks.get("discovery", {}).get("ok", False)
         and checks.get("email_verifier", {}).get("ok", False)
         if target == "all"
-        else all_ok
+        else False
     )
     live_full_ready = (
         live_discovery_ready and checks.get("sending_accounts", {}).get("ok", False)
         if target == "all"
-        else all_ok
+        else False
     )
+    from b2b_core import policy
+    try:
+        policy.sources(["google_maps","company_website"])
+        policy.readiness("LIVE_DISCOVERY")
+        policy.require(not get_settings().mock_llm and not get_settings().mock_smtp_check,"Mock providers enabled")
+    except policy.PolicyDenied:
+        live_discovery_ready=live_full_ready=False
+    try:
+        policy.readiness("LIVE_FULL")
+        policy.require(not get_settings().mailer_dry_run,"Simulation only")
+    except policy.PolicyDenied:
+        live_full_ready=False
     return {
         "target": target,
         "all_ok": all_ok,

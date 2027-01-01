@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api, type SystemSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { OperatorGate } from "./OperatorGate";
 import { OnboardingModal } from "@/components/OnboardingModal";
 
 const NAV_ITEMS = [
@@ -27,6 +28,12 @@ const NAV_ITEMS = [
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/buyers") return <div className="min-h-screen bg-zinc-50">{children}</div>;
+  return <OperatorGate><OperatorShell>{children}</OperatorShell></OperatorGate>;
+}
+
+function OperatorShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [forceOnboarding, setForceOnboarding] = useState(false);
@@ -74,6 +81,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex bg-zinc-50 text-zinc-900">
       <aside className="w-60 shrink-0 border-r border-zinc-200 bg-white flex flex-col">
+        <button className="border-b py-2 text-xs text-zinc-600" onClick={async()=>{
+          const result=await fetch("/api/session",{method:"DELETE"});
+          if(result.ok||result.status===401) window.location.reload();
+          else window.alert("退出失败，请确认当前网站位于 CORS_ORIGINS 中。");
+        }}>退出操作员会话</button>
         <div className="h-14 px-4 flex items-center gap-2.5 border-b border-zinc-200">
           <div className="h-8 w-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center">
             <ShieldCheck className="h-4 w-4" />

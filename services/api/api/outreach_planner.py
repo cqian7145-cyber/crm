@@ -193,9 +193,13 @@ def refresh_task_counters(db: Session, task_id) -> AcquisitionTask | None:
         if evs or lead.primary_email or lead.phone:
             contacts_extracted += 1
 
+        if not task.is_demo and lead.research_origin != 'LIVE':
+            failed += int(lead.research_status == 'FAILED')
+            continue
         has_valid = any(
             ev.status == EmailVerificationStatus.VALID.value
             and not ev.is_catch_all
+            and (task.is_demo or not ev.mocked)
             and not ev.is_disposable
             for ev in evs
         )

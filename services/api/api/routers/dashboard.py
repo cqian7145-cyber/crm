@@ -37,8 +37,12 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 @router.get("/stats")
 def get_dashboard_stats(db: Session = Depends(get_db)):
+    from b2b_core.policy import mode
+    demo=mode(db)[0]=="DEMO"
+    scope=Lead.is_demo.is_(True) if demo else Lead.is_demo.is_(False) & (Lead.research_origin=="LIVE")
+    visible=select(Lead.id).where(scope)
     status_rows = db.execute(
-        select(Lead.status, func.count(Lead.id)).group_by(Lead.status)
+        select(Lead.status, func.count(Lead.id)).where(scope).group_by(Lead.status)
     ).all()
     funnel_counts = {s.value: 0 for s in LeadStatus}
     for st, cnt in status_rows:
@@ -49,13 +53,13 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
     scored_total = int(
         db.execute(
-            select(func.count(AIEnrichment.id)).where(AIEnrichment.icp_score.is_not(None))
+            select(func.count(AIEnrichment.id)).where(AIEnrichment.lead_id.in_(visible),AIEnrichment.icp_score.is_not(None))
         ).scalar_one()
         or 0
     )
     scored_passed = int(
         db.execute(
-            select(func.count(AIEnrichment.id)).where(AIEnrichment.icp_passed.is_(True))
+            select(func.count(AIEnrichment.id)).where(AIEnrichment.lead_id.in_(visible),AIEnrichment.icp_passed.is_(True))
         ).scalar_one()
         or 0
     )
@@ -64,6 +68,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     valid_verified_emails = int(
         db.execute(
             select(func.count(distinct(EmailVerification.lead_id))).where(
+                EmailVerification.lead_id.in_(visible),
+                EmailVerification.mocked.is_(False) if not demo else True,
                 EmailVerification.status == EmailVerificationStatus.VALID.value,
                 EmailVerification.is_catch_all.is_(False),
             )
@@ -72,7 +78,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     )
 
     email_status_rows = db.execute(
-        select(EmailLog.status, func.count(EmailLog.id)).group_by(EmailLog.status)
+        select(EmailLog.status, func.count(EmailLog.id)).where(EmailLog.lead_id.in_(visible)).group_by(EmailLog.status)
     ).all()
     email_counts = {s.value: 0 for s in EmailLogStatus}
     for st, cnt in email_status_rows:
@@ -84,7 +90,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     reply_rate = round((email_counts[EmailLogStatus.REPLIED.value] / sent_total) * 100, 1) if sent_total > 0 else 0.0
 
     surveyed_leads = int(
-        db.execute(select(func.count(distinct(SurveyResponse.lead_id)))).scalar_one() or 0
+        db.execute(select(func.count(distinct(SurveyResponse.lead_id))).where(SurveyResponse.lead_id.in_(visible))).scalar_one() or 0
     )
     contacted_base = max(
         funnel_counts[LeadStatus.CONTACTED.value]
@@ -97,7 +103,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
     # V2.0 AI Replies breakdown & pending human-review drafts
     reply_cat_rows = db.execute(
-        select(EmailReply.ai_category, func.count(EmailReply.id)).group_by(EmailReply.ai_category)
+        select(EmailReply.ai_category, func.count(EmailReply.id)).where(EmailReply.lead_id.in_(visible)).group_by(EmailReply.ai_category)
     ).all()
     replies_by_category = {c.value: 0 for c in ReplyCategory}
     for cat, cnt in reply_cat_rows:
@@ -106,6 +112,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     pending_drafts_count = int(
         db.execute(
             select(func.count(EmailReply.id)).where(
+                EmailReply.lead_id.in_(visible),
                 EmailReply.draft_status == DraftStatus.PENDING.value
             )
         ).scalar_one()
@@ -116,6 +123,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     high_intent_signals_new_count = int(
         db.execute(
             select(func.count(IntentSignal.id)).where(
+                IntentSignal.research_origin == ("SIMULATED" if demo else "LIVE"),
                 IntentSignal.status == IntentSignalStatus.NEW.value,
                 IntentSignal.ai_intent_score >= 50,
             )
@@ -125,6 +133,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     total_new_signals_count = int(
         db.execute(
             select(func.count(IntentSignal.id)).where(
+                IntentSignal.research_origin == ("SIMULATED" if demo else "LIVE"),
                 IntentSignal.status == IntentSignalStatus.NEW.value,
             )
         ).scalar_one()
@@ -133,6 +142,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     meetings_booked_count = int(
         db.execute(
             select(func.count(Meeting.id)).where(
+                Meeting.lead_id.in_(visible),
                 Meeting.status.in_([MeetingStatus.SCHEDULED.value, MeetingStatus.RESCHEDULED.value])
             )
         ).scalar_one()
@@ -141,6 +151,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     meetings_cancelled_attention_count = int(
         db.execute(
             select(func.count(Meeting.id)).where(
+                Meeting.lead_id.in_(visible),
                 Meeting.status == MeetingStatus.CANCELLED.value,
                 Meeting.needs_manual_attention.is_(True),
             )
@@ -164,7 +175,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     deal_won_count = funnel_counts.get(LeadStatus.DEAL_WON.value, 0)
     pending_signatures_count = int(
         db.execute(
-            select(func.count(ESignDocument.id)).where(
+            select(func.count(ESignDocument.id)).where(ESignDocument.lead_id.in_(visible),
                 ESignDocument.status.in_(
                     [ESignDocumentStatus.SENT.value, ESignDocumentStatus.VIEWED.value]
                 )
@@ -174,7 +185,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     )
     declined_signatures_count = int(
         db.execute(
-            select(func.count(ESignDocument.id)).where(
+            select(func.count(ESignDocument.id)).where(ESignDocument.lead_id.in_(visible),
                 ESignDocument.status == ESignDocumentStatus.DECLINED.value
             )
         ).scalar_one()
@@ -182,7 +193,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     )
     signed_deal_value_usd = float(
         db.execute(
-            select(func.coalesce(func.sum(ESignDocument.total_amount), 0)).where(
+            select(func.coalesce(func.sum(ESignDocument.total_amount), 0)).where(ESignDocument.lead_id.in_(visible),
                 ESignDocument.status == ESignDocumentStatus.COMPLETED.value
             )
         ).scalar_one()

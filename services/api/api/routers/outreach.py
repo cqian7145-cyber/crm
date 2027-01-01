@@ -352,6 +352,8 @@ def approve_and_queue_plan(
     created_logs: list[EmailLog] = []
 
     # Step 1 (Day 0): First-touch email
+    from b2b_core import policy
+    policy.require(policy.reserve(db,policy.key("plan",plan.id),"plan","QUEUED"),"该方案已入队，请核对历史记录")
     step1 = EmailLog(
         lead_id=lead.id,
         email_verification_id=chosen_ev.id,
@@ -363,6 +365,8 @@ def approve_and_queue_plan(
         scheduled_at=now,
         status=EmailLogStatus.QUEUED.value,
     )
+    from b2b_core.policy import check_queue
+    check_queue(db)
     db.add(step1)
     created_logs.append(step1)
 
@@ -600,24 +604,7 @@ def toggle_outreach_pause(
     )
     sys_cfg.outreach_paused = next_paused
 
-    # Mirror pause/resume onto active/paused sequences so mailer worker respects it too
-    if next_paused:
-        active_seqs = (
-            db.execute(select(EmailSequence).where(EmailSequence.status == SequenceStatus.ACTIVE.value))
-            .scalars()
-            .all()
-        )
-        for seq in active_seqs:
-            seq.status = SequenceStatus.PAUSED.value
-    else:
-        paused_seqs = (
-            db.execute(select(EmailSequence).where(EmailSequence.status == SequenceStatus.PAUSED.value))
-            .scalars()
-            .all()
-        )
-        for seq in paused_seqs:
-            seq.status = SequenceStatus.ACTIVE.value
-
+    # Global pause never changes a user's sequence state.
     db.commit()
     db.refresh(sys_cfg)
     return {

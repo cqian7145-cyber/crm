@@ -322,6 +322,9 @@ export default function SettingsPage() {
         missing.push(`Go 验邮服务异常：${checks.email_verifier?.message || "服务离线"}`);
       }
 
+      if (!res?.live_discovery_ready && missing.length === 0) {
+        missing.push("请检查来源授权、APP_SECRET_KEY 和模拟开关。");
+      }
       if (missing.length > 0) {
         setPreflightBlock({ targetMode, reasons: missing, jumpTab });
         return;
@@ -675,7 +678,7 @@ export default function SettingsPage() {
   }
 
   const normalizedMode =
-    settings.runtime_mode === "LIVE" ? "LIVE_FULL" : settings.runtime_mode;
+    settings.runtime_mode === "LIVE" ? "LIVE_DISCOVERY" : settings.runtime_mode;
 
   const webhookFullUrl =
     typeof window !== "undefined"
