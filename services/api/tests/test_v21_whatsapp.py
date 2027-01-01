@@ -276,7 +276,10 @@ def test_v21_rule_a_catchall_email_fallback_and_rule_b_3day_followup(wa_db):
     assert "Solar Inverter FOB Pricing Inquiry" in fu_msg.body_text
 
 
-def test_v21_wa_3_consecutive_errors_trips_paused_error_and_api_reset(client: TestClient, wa_db):
+def test_v21_wa_3_consecutive_errors_trips_paused_error_and_api_reset(client: TestClient, wa_db, monkeypatch):
+    monkeypatch.setattr("wa_channel.orchestrator.is_wa_dry_run",lambda *_:False)
+    monkeypatch.setattr(get_settings(),"mock_wa",False)
+    monkeypatch.setattr("wa_channel.orchestrator.policy.allow_delivery", lambda *_:None)
     db, tracked_leads, tracked_instances, _ = wa_db
     inst = _create_instance(db, tracked_instances, "wa-breaker")
     failing_provider = FailingSendWAProvider()
@@ -314,6 +317,7 @@ def test_v21_wa_3_consecutive_errors_trips_paused_error_and_api_reset(client: Te
             ignore_timezone_window=True,
             provider=failing_provider,
         )
+        assert msg.status == "UNKNOWN" and msg.sent_at is None
 
     db.refresh(inst)
     assert inst.consecutive_errors == 3
@@ -515,7 +519,7 @@ def test_v21_wa_interested_cancels_email_queue_generates_draft_and_approves_dry_
     )
     assert approved.status_code == 200, approved.text
     app_data = approved.json()
-    assert app_data["draft_status"] == DraftStatus.APPROVED_SENT.value
+    assert app_data["draft_status"] == "SIMULATED"
     assert app_data["dry_run"] is True
 
     # Manual wa.me fallback endpoint

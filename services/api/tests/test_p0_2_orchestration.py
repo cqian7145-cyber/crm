@@ -269,7 +269,8 @@ def test_single_lead_failure_isolation_and_failed_only_retry(p02_env, monkeypatc
     completed_leads = [l for l in detail["leads"] if l["research_status"] == "COMPLETED"]
     assert len(failed_leads) == 1
     assert len(completed_leads) == 5
-    assert "Simulated website crawl timeout" in (failed_leads[0]["research_error"] or "")
+    assert failed_leads[0]["research_origin"] == "FAILED"
+    assert failed_leads[0]["research_error"] == "RuntimeError"  # no raw upstream payload returned
 
     # Now restore healthy research and call retry-failed: ONLY the 1 failed lead should run!
     retry_invoked: list[uuid.UUID] = []

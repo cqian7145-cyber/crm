@@ -223,6 +223,7 @@ def test_quote_and_ambiguous_submission(api, monkeypatch):
     assert "&lt;Lab&gt;" in api(route)["html"] and "452.00" in api(route)["html"]
     submit = {"action": "submit", "number": q["number"]}
     api(route, submit, code=503)
+    monkeypatch.setattr("api.buyers.quotes.policy.external",lambda *args: None)
     monkeypatch.setenv("BUYER_DOCUSEAL_URL", "https://test.invalid")
     monkeypatch.setenv("BUYER_DOCUSEAL_KEY", "test")
 

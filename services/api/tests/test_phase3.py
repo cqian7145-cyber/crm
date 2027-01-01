@@ -249,13 +249,23 @@ def test_same_domain_7day_cap_limits_to_two_people(clean_db):
         db.commit()
         outcomes.append(send_single_email_log(db, log, dry_run=True, ignore_timezone_window=True))
 
-    assert outcomes[0].status == EmailLogStatus.SENT.value
-    assert outcomes[1].status == EmailLogStatus.SENT.value
+        if len(outcomes) <= 2:
+            assert log.status == "SIMULATED" and log.sent_at is None
+            # Seed confirmed history explicitly for the domain cap test.
+            log.status = "SENT"
+            log.sent_at = dt.datetime.now(dt.timezone.utc)
+            log.simulated_at = None
+            db.commit()
+
+    assert outcomes[0].status == "SIMULATED"
+    assert outcomes[1].status == "SIMULATED"
     assert outcomes[2].status == EmailLogStatus.CANCELLED.value
     assert "domain_7d_cap_reached" in outcomes[2].detail
 
 
-def test_circuit_breaker_trips_on_3_consecutive_errors_and_resets_via_api(client: TestClient, clean_db):
+def test_circuit_breaker_trips_on_3_consecutive_errors_and_resets_via_api(client: TestClient, clean_db, monkeypatch):
+    monkeypatch.setattr("mailer.dispatcher._is_dry_run", lambda *_: False)
+    monkeypatch.setattr("mailer.dispatcher.policy.allow_delivery", lambda *_: None)
     db, tracked_leads, tracked_accounts, _, _ = clean_db
     acct = _create_sending_account(db, tracked_accounts, "Fragile Sub", f"fragile-{uuid.uuid4().hex[:6]}@sub.example.com")
 
@@ -280,6 +290,10 @@ def test_circuit_breaker_trips_on_3_consecutive_errors_and_resets_via_api(client
         send_single_email_log(
             db, log, dry_run=False, ignore_timezone_window=True, smtp_sender=failing_smtp
         )
+        assert log.status == "UNKNOWN" and log.sent_at is None
+        with pytest.raises(ValueError, match="no longer pending"):
+            send_single_email_log(db, log, smtp_sender=failing_smtp)
+        db.rollback()
 
     db.refresh(acct)
     assert acct.consecutive_errors == 3
@@ -349,7 +363,7 @@ def test_dry_run_inbox_rotation_and_typebot_webhook_cancels_followups(client: Te
     db.commit()
 
     outcomes = run_dispatch_cycle(db, max_batch=10, dry_run=True, ignore_timezone_window=True)
-    sent_outcomes = [o for o in outcomes if o.status == EmailLogStatus.SENT.value]
+    sent_outcomes = [o for o in outcomes if o.status == "SIMULATED"]
     assert len(sent_outcomes) == 2
     # Must rotate across different sending accounts and generate RFC 5322 Message-IDs
     assert len({o.sending_account_email for o in sent_outcomes}) == 2

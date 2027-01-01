@@ -25,7 +25,9 @@ def _reset_settings_to_demo():
         db.commit()
 
 
-def test_p0_4_tiered_runtime_modes_and_live_discovery_locks_auto_send():
+def test_p0_4_tiered_runtime_modes_and_live_discovery_locks_auto_send(monkeypatch):
+    # Stand in for verified providers. The unpatched readiness policy is tested separately.
+    monkeypatch.setattr("api.routers.settings.validate_live_settings",lambda db,mode:None)
     client = TestClient(app)
     _reset_settings_to_demo()
 

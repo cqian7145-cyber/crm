@@ -124,6 +124,7 @@ def _seed_contacted_lead_with_followup(db, tracked_leads, tracked_accounts, name
     )
     db.add_all([acct, lead])
     db.flush()
+    lead.is_demo = True
     tracked_accounts.append(acct.id)
     tracked_leads.append(lead.id)
 
@@ -308,7 +309,7 @@ def test_v2_icp_high_fit_pass_low_fit_block_and_manual_override(client: TestClie
     db.commit()
 
     allowed_outcome = send_single_email_log(db, allowed_log, dry_run=True, ignore_timezone_window=True)
-    assert allowed_outcome.status == EmailLogStatus.SENT.value
+    assert allowed_outcome.status == "SIMULATED"
 
 
 def test_v2_interested_reply_draft_edit_and_human_approve_send(client: TestClient, v2_db):
@@ -354,7 +355,7 @@ def test_v2_interested_reply_draft_edit_and_human_approve_send(client: TestClien
     approved = client.post(f"/api/replies/{reply_id}/approve-send?dry_run=true")
     assert approved.status_code == 200, approved.text
     app_data = approved.json()
-    assert app_data["draft_status"] == DraftStatus.APPROVED_SENT.value
+    assert app_data["draft_status"] == "SIMULATED"
     assert app_data["sending_account_email"] == acct.email
     assert app_data["in_reply_to"] == reply_row.message_id
     assert sent_log.message_id in app_data["references"]

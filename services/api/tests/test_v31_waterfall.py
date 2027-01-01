@@ -443,7 +443,7 @@ def test_scenario6_mailer_prefers_decision_maker_over_role_email(v31_env):
 
     # Dry-run dispatch MUST upgrade recipient from info@ to michael.brooks@ and substitute contact vars!
     outcome = send_single_email_log(db, log, dry_run=True, ignore_timezone_window=True)
-    assert outcome.status == EmailLogStatus.SENT.value
+    assert outcome.status == "SIMULATED"
     db.refresh(log)
     assert log.recipient_email == f"michael.brooks@{dom}"
     assert "Hi Michael (Purchasing Manager)" in log.body_text
