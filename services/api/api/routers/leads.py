@@ -317,6 +317,8 @@ def update_lead_outreach_plan(
 
 @router.post("/{lead_id}/outreach-plan/push-to-queue")
 def push_outreach_plan_to_queue(lead_id: uuid.UUID, db: Session = Depends(get_db)):
+    from b2b_core.policy import check_queue
+    check_queue(db)
     """Push reviewed outreach plan into the plain-text email dispatch queue (with all red-line guards)."""
     lead = _load_lead_or_404(db, lead_id)
     plan = db.execute(
@@ -360,6 +362,8 @@ def push_outreach_plan_to_queue(lead_id: uuid.UUID, db: Session = Depends(get_db
             detail=f"防封红线拦截：该域名近 7 天内已排期/发送 {domain_count} 封，已达上限（2封/域）。",
         )
 
+    from b2b_core import policy
+    policy.require(policy.reserve(db,policy.key("plan",plan.id),"plan","QUEUED"),"该方案已入队，请核对历史记录")
     log = EmailLog(
         lead_id=lead.id,
         email_verification_id=chosen_ev.id,
@@ -533,12 +537,22 @@ def override_lead_icp(lead_id: uuid.UUID, db: Session = Depends(get_db)):
 
 @router.post("/import-gosom")
 async def import_gosom_csv(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    raw = await file.read()
+    from b2b_core import policy
+    demo=policy.mode(db)[0]=="DEMO"
+    if not demo:
+        policy.sources(["gosom_csv"])
+    raw = await file.read(2*1024*1024+1)
+    if not (file.filename or "").lower().endswith(".csv") or b"\x00" in raw or len(raw)>2*1024*1024:
+        raise HTTPException(415,"Expected CSV under 2 MiB")
     try:
         csv_text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         csv_text = raw.decode("latin-1")
     summary = import_gosom_csv_text(db, csv_text)
+    if demo:
+        for lid in summary.lead_ids:
+            db.get(Lead,uuid.UUID(str(lid))).is_demo=True
+        db.commit()
     return {
         "total_rows": summary.total_rows,
         "imported": summary.imported,

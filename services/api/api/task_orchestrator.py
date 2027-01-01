@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-import threading
 import uuid
 from typing import Any
 
@@ -20,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from b2b_core.database import SessionLocal
 from b2b_core.enums import AcquisitionTaskStatus, DiscoverySourceChannel
-from b2b_core.models import AcquisitionTask, Lead
+from b2b_core.models import AcquisitionTask, Lead, OutreachPlan
 from b2b_core.queues import (
     QUEUE_ACQUISITION_TASK,
     enqueue_job,
@@ -221,19 +220,12 @@ async def _generate_plan_isolated(
         if _is_cancelled(task_id):
             return False
 
-        plan_db = SessionLocal()
         succeeded = False
         try:
-            lead = plan_db.get(Lead, lead_id)
-            if lead is None:
-                return False
-            await asyncio.to_thread(generate_outreach_plan_for_lead, plan_db, lead, my_product=my_product)
+            await asyncio.to_thread(_plan,lead_id,my_product)
             succeeded = True
         except Exception as exc:  # noqa: BLE001
-            plan_db.rollback()
             logger.warning("Plan generation failed for lead %s in task %s: %s", lead_id, task_id, exc)
-        finally:
-            plan_db.close()
 
         async with progress_lock:
             completed_counter[0] += 1
@@ -249,6 +241,18 @@ async def _generate_plan_isolated(
                 upd_db.close()
 
         return succeeded
+
+
+def _discover(**kwargs):
+    with SessionLocal() as isolated:
+        return discover_multi_source(isolated,**kwargs)
+
+
+def _plan(lead_id,my_product):
+    with SessionLocal() as isolated:
+        lead=isolated.get(Lead,lead_id)
+        if lead and not isolated.scalar(select(OutreachPlan.id).where(OutreachPlan.lead_id==lead.id)):
+            generate_outreach_plan_for_lead(isolated,lead,my_product=my_product)
 
 
 async def run_acquisition_task_async(
@@ -269,56 +273,61 @@ async def run_acquisition_task_async(
         task.sources_json = sources
         deep_website_crawl = DiscoverySourceChannel.COMPANY_WEBSITE.value in sources
 
-        # Stage 1: Discovery
-        task.status = AcquisitionTaskStatus.DISCOVERING.value
-        task.error_message = None
-        _set_stages(task, {**default_stage_status(), "discover": "in_progress"})
-        task.current_step = f"正在从 {len(sources)} 个数据源发现「{task.country_market} · {task.target_industry}」目标企业..."
-        _emit_task_snapshot(db, task)
+        persisted=db.scalars(select(Lead).where(Lead.task_id==task_id)).all()
+        if persisted or (task.stage_status_json or {}).get("dedup")=="done":
+            leads=persisted
+            lead_ids=[item.id for item in leads if item.research_status!="COMPLETED"]
+        else:
+            # Stage 1: Discovery
+            task.status = AcquisitionTaskStatus.DISCOVERING.value
+            task.error_message = None
+            _set_stages(task, {**default_stage_status(), "discover": "in_progress"})
+            task.current_step = f"正在从 {len(sources)} 个数据源发现「{task.country_market} · {task.target_industry}」目标企业..."
+            _emit_task_snapshot(db, task)
 
-        if _is_cancelled(task_id):
-            return _mark_cancelled(db, task_id)
+            if _is_cancelled(task_id):
+                return _mark_cancelled(db, task_id)
 
-        businesses, is_demo, channel_warnings = await asyncio.to_thread(
-            discover_multi_source,
-            db,
-            country_market=task.country_market,
-            target_industry=task.target_industry,
-            my_product=task.my_product,
-            target_count=task.target_count,
-            sources=sources,
-        )
-        task = db.get(AcquisitionTask, task_id)
-        if task is None:
-            return None
-        task.is_demo = is_demo
+            businesses, is_demo, channel_warnings = await asyncio.to_thread(
+                _discover,
+                country_market=task.country_market,
+                target_industry=task.target_industry,
+                my_product=task.my_product,
+                target_count=task.target_count,
+                sources=sources,
+            )
+            task = db.get(AcquisitionTask, task_id)
+            if task is None:
+                return None
+            if task.is_demo!=is_demo:
+                raise DiscoveryProviderError('Runtime mode changed during discovery')
 
-        if _is_cancelled(task_id):
-            return _mark_cancelled(db, task_id)
+            if _is_cancelled(task_id):
+                return _mark_cancelled(db, task_id)
 
-        # Stage 2: Cross-source deduplication & persistence
-        _set_stages(task, {"discover": "done", "dedup": "in_progress"})
-        task.current_step = f"已拉取 {len(businesses)} 条候选企业，正在跨源去重入库..."
-        _emit_task_snapshot(db, task)
+            # Stage 2: Cross-source deduplication & persistence
+            _set_stages(task, {"discover": "done", "dedup": "in_progress"})
+            task.current_step = f"已拉取 {len(businesses)} 条候选企业，正在跨源去重入库..."
+            _emit_task_snapshot(db, task)
 
-        leads, deduped_count = persist_discovered_businesses(
-            db,
-            task=task,
-            businesses=businesses,
-            is_demo=is_demo,
-        )
-        lead_ids = [l.id for l in leads]
-        refresh_task_counters(db, task_id)
-        task = db.get(AcquisitionTask, task_id)
-        if task is None:
-            return None
-        _set_stages(task, {"dedup": "done"})
-        if channel_warnings:
-            task.error_message = "部分数据源提示：" + "；".join(channel_warnings)
-        task.current_step = (
-            f"去重入库完成：入库 {len(leads)} 家（跨源去重过滤 {deduped_count} 家）"
-        )
-        _emit_task_snapshot(db, task)
+            leads, deduped_count = persist_discovered_businesses(
+                db,
+                task=task,
+                businesses=businesses,
+                is_demo=is_demo,
+            )
+            lead_ids = [l.id for l in leads]
+            refresh_task_counters(db, task_id)
+            task = db.get(AcquisitionTask, task_id)
+            if task is None:
+                return None
+            _set_stages(task, {"dedup": "done"})
+            if channel_warnings:
+                task.error_message = "部分数据源提示：" + "；".join(channel_warnings)
+            task.current_step = (
+                f"去重入库完成：入库 {len(leads)} 家（跨源去重过滤 {deduped_count} 家）"
+            )
+            _emit_task_snapshot(db, task)
 
         # Stages 3, 4, 5: Website Crawl + Go Email Verification + AI Procurement Fit Scoring
         if auto_research and lead_ids:
@@ -387,7 +396,7 @@ async def run_acquisition_task_async(
             _emit_task_snapshot(db, task)
 
         # Stage 6: Generate Outreach Plans
-        if auto_generate_plans and lead_ids:
+        if auto_generate_plans and leads:
             if _is_cancelled(task_id):
                 return _mark_cancelled(db, task_id)
 
@@ -473,7 +482,7 @@ async def run_acquisition_task_async(
         if task is not None:
             _set_stages(task, {"discover": "partial_failed"})
             task.status = AcquisitionTaskStatus.FAILED.value
-            task.error_message = str(exc)
+            task.error_message = type(exc).__name__ + ' · 请检查来源配置和服务状态'
             task.current_step = "采集源执行失败"
             task.completed_at = dt.datetime.now(dt.timezone.utc)
             _emit_task_snapshot(db, task)
@@ -484,7 +493,7 @@ async def run_acquisition_task_async(
         task = db.get(AcquisitionTask, task_id)
         if task is not None:
             task.status = AcquisitionTaskStatus.FAILED.value
-            task.error_message = str(exc)
+            task.error_message = type(exc).__name__ + ' · 请检查来源配置和服务状态'
             task.current_step = "任务执行异常"
             task.completed_at = dt.datetime.now(dt.timezone.utc)
             _emit_task_snapshot(db, task)
@@ -505,15 +514,15 @@ async def retry_failed_leads_async(
         if task is None:
             return None
 
-        set_task_cancel_flag(str(task_id), cancelled=False)
-        task.cancel_requested = False
+        if _is_cancelled(task_id):
+            return _mark_cancelled(db,task_id)
         task.completed_at = None
 
         targets = (
             db.execute(
                 select(Lead).where(
                     Lead.task_id == task_id,
-                    Lead.research_status.in_(["FAILED", "PENDING"]),
+                    Lead.research_status.in_(["FAILED", "PENDING","IN_PROGRESS"]),
                 )
             )
             .scalars()
@@ -592,48 +601,3 @@ async def retry_failed_leads_async(
         return task
     finally:
         db.close()
-
-
-def launch_acquisition_task_background(
-    task_id: uuid.UUID,
-    *,
-    auto_research: bool,
-    auto_generate_plans: bool,
-) -> None:
-    """Enqueue job metadata onto Redis and start non-blocking async runner thread."""
-    try:
-        r = get_redis_client()
-        try:
-            enqueue_job(
-                r,
-                QUEUE_ACQUISITION_TASK,
-                {
-                    "task_id": str(task_id),
-                    "auto_research": auto_research,
-                    "auto_generate_plans": auto_generate_plans,
-                },
-            )
-        finally:
-            r.close()
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Redis enqueue_job skipped: %s", exc)
-
-    def _runner() -> None:
-        asyncio.run(
-            run_acquisition_task_async(
-                task_id,
-                auto_research=auto_research,
-                auto_generate_plans=auto_generate_plans,
-            )
-        )
-
-    thread = threading.Thread(target=_runner, name=f"acq-task-{str(task_id)[:8]}", daemon=True)
-    thread.start()
-
-
-def launch_retry_failed_background(task_id: uuid.UUID) -> None:
-    def _runner() -> None:
-        asyncio.run(retry_failed_leads_async(task_id))
-
-    thread = threading.Thread(target=_runner, name=f"acq-retry-{str(task_id)[:8]}", daemon=True)
-    thread.start()

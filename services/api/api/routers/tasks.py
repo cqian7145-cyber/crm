@@ -43,13 +43,11 @@ from api.schemas import (
     AcquisitionTaskOut,
     LeadOut,
 )
+from api import jobs
+from b2b_core.policy import sources as source_grants
 from api.task_orchestrator import (
     TERMINAL_TASK_STATUSES,
     default_stage_status,
-    launch_acquisition_task_background,
-    launch_retry_failed_background,
-    retry_failed_leads_async,
-    run_acquisition_task_async,
     serialize_task_event,
 )
 
@@ -66,6 +64,13 @@ def create_acquisition_task(
     is_demo = sys_cfg.runtime_mode == "DEMO"
 
     sources = normalize_selected_sources(payload.sources)
+    if not is_demo:
+        from b2b_core import policy
+        from b2b_core.system_settings import resolve_web_search_api_key
+        if set(sources)&{"yellow_pages","industry_association","trade_show"}:
+            policy.require(resolve_web_search_api_key(db),"目录来源需要 Web Search")
+        if payload.auto_research:
+            source_grants(["company_website"])
     task = AcquisitionTask(
         is_demo=is_demo,
         country_market=payload.country_market.strip(),
@@ -77,31 +82,16 @@ def create_acquisition_task(
         current_step="任务已入队，正在启动异步采集流水线...",
         stage_status_json=default_stage_status(),
     )
+    task.source_policy = {} if is_demo else source_grants(sources)
     db.add(task)
     if not sys_cfg.default_product_desc:
         sys_cfg.default_product_desc = payload.my_product.strip()
+    jobs.enqueue(db,task,auto_research=payload.auto_research,auto_generate_plans=payload.auto_generate_plans)
     db.commit()
-    db.refresh(task)
-
     set_task_cancel_flag(str(task.id), cancelled=False)
-
+    jobs.start(task.id,payload.sync)
     if payload.sync:
-        asyncio.run(
-            run_acquisition_task_async(
-                task.id,
-                auto_research=payload.auto_research,
-                auto_generate_plans=payload.auto_generate_plans,
-            )
-        )
-        db.expire_all()
-        refreshed = db.get(AcquisitionTask, task.id)
-        return refreshed or task
-
-    launch_acquisition_task_background(
-        task.id,
-        auto_research=payload.auto_research,
-        auto_generate_plans=payload.auto_generate_plans,
-    )
+        db.refresh(task)
     return task
 
 
@@ -296,20 +286,15 @@ def retry_failed_task_leads(
     ):
         raise HTTPException(status_code=409, detail="任务正在执行中，请等待完成或先取消后再重试。")
 
-    if sync:
-        asyncio.run(retry_failed_leads_async(task_id))
-        db.expire_all()
-        refreshed = db.get(AcquisitionTask, task_id)
-        return refreshed or task
-
-    set_task_cancel_flag(str(task_id), cancelled=False)
-    task.cancel_requested = False
-    task.status = AcquisitionTaskStatus.RESEARCHING.value
-    task.current_step = "已启动失败/未完成企业重试（已成功企业自动跳过）..."
+    task.cancel_requested=False
+    task.completed_at=None
+    task.status="RESEARCHING"
+    task.current_step="已加入重试队列"
+    jobs.enqueue(db,task,retry=True)
     db.commit()
+    set_task_cancel_flag(str(task_id),cancelled=False)
+    jobs.start(task_id,sync)
     db.refresh(task)
-
-    launch_retry_failed_background(task_id)
     return task
 
 

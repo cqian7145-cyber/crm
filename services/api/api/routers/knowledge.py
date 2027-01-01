@@ -108,7 +108,9 @@ async def upload_knowledge_document(
     effective_until: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
-    raw_bytes = await file.read()
+    from api.upload_guard import LIMIT, validate_file
+    raw_bytes = await file.read(LIMIT+1)
+    validate_file(file.filename,raw_bytes,file_type)
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 

@@ -1112,7 +1112,7 @@ class BuyerIntentDiscoveryProvider(DiscoveryProvider):
         existing_signals = (
             self.db.execute(
                 select(IntentSignal)
-                .where(IntentSignal.status == IntentSignalStatus.NEW.value)
+                .where(IntentSignal.research_origin=="LIVE",IntentSignal.status == IntentSignalStatus.NEW.value)
                 .order_by(IntentSignal.ai_intent_score.desc())
                 .limit(count)
             )
@@ -1199,6 +1199,8 @@ def normalize_selected_sources(raw_sources: list[str] | None) -> list[str]:
         cleaned = alias_map.get(s.strip().lower(), s.strip().lower())
         if cleaned in valid and cleaned not in out:
             out.append(cleaned)
+    if out == [DiscoverySourceChannel.COMPANY_WEBSITE.value]:
+        out.insert(0,DiscoverySourceChannel.GOOGLE_MAPS.value)
     return out or [DiscoverySourceChannel.GOOGLE_MAPS.value, DiscoverySourceChannel.COMPANY_WEBSITE.value]
 
 
@@ -1251,6 +1253,9 @@ def discover_multi_source(
     llm_cfg = resolve_llm_config(db)
     web_search_key = resolve_web_search_api_key(db)
 
+    if not is_demo:
+        from b2b_core import policy
+        policy.sources(normalized)
     alloc = _allocate_counts(normalized, target_count)
     combined: list[DiscoveredBusiness] = []
     warnings: list[str] = []
