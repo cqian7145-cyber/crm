@@ -486,6 +486,9 @@ def run_waterfall_for_lead(
     if policy.mode(db)[0]!="DEMO":
         policy.require(not lead.is_demo and not use_mock,"Live enrichment requires live inputs")
         policy.sources(["enrichment"])
+        from sqlalchemy import text
+        # Serialize concurrent paid lookups and budget reads in the same transaction.
+        db.execute(text("select pg_advisory_xact_lock(hashtextextended('crm-enrichment-budget',0))"))
     else:
         use_mock=True
     target_titles = list(icp_config.target_buyer_titles or DEFAULT_TARGET_BUYER_TITLES)
@@ -514,7 +517,7 @@ def run_waterfall_for_lead(
     winning_provider: str | None = None
 
     for prov in providers:
-        cache_key = compute_cache_key(domain, prov.provider_key, role_group)
+        cache_key = compute_cache_key(domain, prov.provider_key, ("demo:" if use_mock else "live:")+role_group)
 
         # 1. NO-DOUBLE-PURCHASE CACHE CHECK (always runs BEFORE budget or external API call)
         cached_log = db.execute(

@@ -60,7 +60,7 @@ def parse_verification_result(payload: dict[str, Any]) -> VerificationResult:
         smtp_reachable=bool(payload.get("smtp_reachable", False)),
         smtp_deliverable=bool(payload.get("smtp_deliverable", False)),
         smtp_response=str(payload.get("smtp_response") or ""),
-        mocked=bool(payload.get("mocked", False)),
+        mocked=payload.get("mocked") is not False,
         status=status,
     )
 

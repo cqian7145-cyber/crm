@@ -34,18 +34,19 @@ def private(key):
     )
 
 
-def validate_startup():
+def validate_startup(*,operator=True):
     if not enabled("CRM_PRODUCTION"):
         return
     cfg = get_settings()
     require(private(cfg.app_secret_key), "APP_SECRET_KEY required")
-    require(private(os.getenv("CRM_OPERATOR_TOKEN")), "CRM_OPERATOR_TOKEN required")
+    if operator:
+        require(private(os.getenv("CRM_OPERATOR_TOKEN")), "CRM_OPERATOR_TOKEN required")
     require(
         not cfg.enable_dev_endpoints and "dev_password" not in cfg.database_url,
         "Disable development endpoints and default credentials",
     )
     require(
-        all(o.startswith("https://") for o in cfg.cors_origin_list),
+        cfg.cors_origin_list and all(o.startswith("https://") for o in cfg.cors_origin_list),
         "Production requires HTTPS origins",
     )
 
@@ -114,7 +115,7 @@ def external(db, channel, lead=None, recipient="", verification=None):
     cfg = get_settings()
     if channel == "mail":
         require(
-            not cfg.mailer_dry_run
+            not cfg.mailer_dry_run and not cfg.mock_smtp_check
             and verification is not None
             and not verification.mocked
             and verification.status == "VALID"
@@ -229,3 +230,36 @@ def allow_delivery(db, lead, channel, to, content, verification=None):
         db.refresh(verification)
     external(db, channel, lead, to, verification)
     contact_grant(lead, channel, to, content)
+
+
+def hold_capacity(db, account, spacing=0):
+    """Reserve before I/O. Count unknown deliveries conservatively until the day rolls."""
+    db.refresh(account, with_for_update=True)
+    if hasattr(account, "health_status"):
+        require(
+            account.is_active and account.health_status in {"HEALTHY", "WARMING"},
+            "Mailbox unavailable",
+        )
+    else:
+        require(account.status == "CONNECTED", "WA instance unavailable")
+    if account.daily_counter_reset_date != date.today():
+        account.daily_counter_reset_date = date.today()
+        account.sent_today = 0
+        if hasattr(account, "bounces_today"):
+            account.bounces_today = 0
+    now = datetime.now(UTC)
+    require(account.sent_today < account.daily_limit, "Daily capacity exhausted")
+    require(
+        not spacing
+        or not account.last_sent_at
+        or (now - account.last_sent_at).total_seconds() >= spacing,
+        "Spacing limit",
+    )
+    account.sent_today += 1
+    account.last_sent_at = now
+
+
+def delivered(db, account):
+    db.refresh(account, with_for_update=True)
+    account.consecutive_errors = 0
+    account.last_error = None

@@ -15,7 +15,7 @@ dependencies = [
     "beautifulsoup4>=4.12.3,<5.0",
     "html2text>=2024.2.26",
     "openai>=1.51.0,<2.0",
-    "crawl4ai>=0.4.247",
+    "phonenumbers>=8.13.45,<10.0",
 ]
 
 [project.optional-dependencies]

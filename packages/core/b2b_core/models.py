@@ -93,6 +93,7 @@ class TimestampMixin:
 class Lead(TimestampMixin, Base):
     __tablename__ = "leads"
     research_origin: Mapped[str] = mapped_column(String(24),server_default="UNVERIFIED")
+    research_evidence = mapped_column(PolicyJSON, nullable=True)
     __table_args__ = (
         CheckConstraint(
             "status IN ('SCRAPED','ENRICHED','LOW_FIT','VERIFIED','CONTACTED','REPLIED','SURVEYED','MEETING_BOOKED','SAMPLE_CONFIRMED','DEAL_WON','DISQUALIFIED')",
@@ -1733,6 +1734,8 @@ class SystemSettings(Base):
 class AcquisitionTask(Base):
     __tablename__ = "acquisition_tasks"
     source_policy = mapped_column(PolicyJSON, nullable=True)
+    request_key = mapped_column(String(96),unique=True,nullable=True)
+    request_hash = mapped_column(String(96),nullable=True)
     __table_args__ = (
         CheckConstraint(
             "status IN ('PENDING','DISCOVERING','RESEARCHING','GENERATING_PLANS','COMPLETED','PARTIAL_FAILED','CANCELLED','FAILED')",

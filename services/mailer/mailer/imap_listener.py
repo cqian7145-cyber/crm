@@ -6,6 +6,7 @@ import datetime as dt
 import email
 import hashlib
 import imaplib
+import ssl
 import logging
 import re
 from dataclasses import dataclass
@@ -442,7 +443,7 @@ def poll_account_imap(db: Session, account: SendingAccount) -> list[dict[str, ob
     """Connect to an account's IMAP inbox, scan UNSEEN messages, and process replies/bounces."""
     events_handled: list[dict[str, object]] = []
     client = (
-        imaplib.IMAP4_SSL(account.imap_host, account.imap_port)
+        imaplib.IMAP4_SSL(account.imap_host, account.imap_port,ssl_context=ssl.create_default_context(),timeout=20)
         if account.imap_use_ssl
         else imaplib.IMAP4(account.imap_host, account.imap_port)
     )

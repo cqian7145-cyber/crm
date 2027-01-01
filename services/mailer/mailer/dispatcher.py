@@ -39,7 +39,6 @@ from mailer.guards import (
     is_suppressed,
     is_within_sending_window,
     record_account_send_error,
-    record_account_send_success,
     rollover_daily_counters_if_needed,
 )
 
@@ -323,6 +322,7 @@ def send_single_email_log(
     operation=policy.key("mail",log.id)
     log.status="UNKNOWN"
     log.message_id=message_id
+    policy.hold_capacity(db,account,min_spacing)
     policy.claim(db,operation,"mail")
     policy.allow_delivery(db,*approve)
 
@@ -334,7 +334,7 @@ def send_single_email_log(
         log.sent_at = dt.datetime.now(dt.timezone.utc)
         log.message_id = message_id
         log.error_message = None
-        record_account_send_success(account)
+        policy.delivered(db,account)
 
         if lead.status == LeadStatus.VERIFIED.value:
             lead.status = LeadStatus.CONTACTED.value
@@ -351,6 +351,7 @@ def send_single_email_log(
         err_msg = type(exc).__name__
         log.status = "UNKNOWN"
         log.error_message = err_msg[:1000]
+        db.refresh(account,with_for_update=True)
         tripped = record_account_send_error(account, err_msg)
         db.commit()
         return DispatchOutcome(
@@ -479,6 +480,7 @@ def send_approved_reply_draft(
         policy.allow_delivery(db,*approval)
         operation=policy.key("reply",reply.id)
         log.status=reply.draft_status="UNKNOWN"
+        policy.hold_capacity(db,account)
         policy.claim(db,operation,"reply")
         policy.allow_delivery(db,*approval)
         sender_fn=smtp_sender or _send_via_smtp_plaintext
@@ -486,7 +488,7 @@ def send_approved_reply_draft(
         policy.finish(db,operation,"CONFIRMED")
         log.status="SENT"
         log.sent_at=now
-        record_account_send_success(account)
+        policy.delivered(db,account)
         reply.draft_status=DraftStatus.APPROVED_SENT.value
     log.message_id=new_message_id
     reply.reviewed_at = now

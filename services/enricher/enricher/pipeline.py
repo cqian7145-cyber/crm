@@ -196,6 +196,14 @@ async def enrich_lead_async(
         )
     ai_row.llm_model = ice.llm_model
     ai_row.raw_llm_json = ice.raw_json
+    lead.research_evidence={
+        "fetched_at":dt.datetime.now(dt.timezone.utc).isoformat(),
+        "provider":getattr(resolved_llm,"provider",None),
+        "model":ice.llm_model,
+        "website":{"quality":"simulated" if simulated else "observed" if crawl_result.crawled_urls else "unknown",
+                   "pages":crawl_result.crawled_urls[:10]},
+        "score":{"quality":"simulated" if simulated else "inferred","value":ice.icp_score},
+    }
 
     # Step 2: Gate email verification if low-fit & SKIP_VERIFY_ON_LOW_FIT=true
     skipped_verification = False

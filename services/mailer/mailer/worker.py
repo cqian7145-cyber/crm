@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def run_worker_forever() -> None:
     from b2b_core import policy
-    policy.validate_startup()
+    policy.validate_startup(operator=False)
     settings = get_settings()
     dispatch_interval = int(os.getenv("MAILER_POLL_INTERVAL_SECONDS") or settings.mailer_poll_interval_seconds)
     imap_interval = int(os.getenv("IMAP_POLL_INTERVAL_SECONDS") or settings.imap_poll_interval_seconds)

@@ -46,7 +46,6 @@ from wa_channel.guards import (
     is_phone_or_lead_suppressed,
     is_within_wa_sending_window,
     record_wa_send_error,
-    record_wa_send_success,
     rollover_wa_instance_counters_if_needed,
     suppress_lead_all_channels,
 )
@@ -225,6 +224,7 @@ def orchestrate_wa_queue(
     now_utc: dt.datetime | None = None,
 ) -> dict[str, object]:
     """Run Rule A (EMAIL_FALLBACK) and Rule B (EMAIL_FOLLOWUP) to populate pending wa_messages."""
+    policy.check_queue(db)
     icp_cfg = get_or_create_active_icp_config(db)
     now = now_utc or dt.datetime.now(dt.timezone.utc)
     wa_provider = provider or get_wa_provider()
@@ -457,6 +457,7 @@ def send_single_wa_message(
     policy.allow_delivery(db,*approve)
     operation=policy.key("wa",msg.id)
     msg.status="UNKNOWN"
+    policy.hold_capacity(db,instance,min_spacing)
     policy.claim(db,operation,"wa")
     policy.allow_delivery(db,*approve)
     try:
@@ -469,7 +470,7 @@ def send_single_wa_message(
         msg.sent_at = dt.datetime.now(dt.timezone.utc)
         msg.external_message_id = ext_id
         msg.error_message = None
-        record_wa_send_success(instance)
+        policy.delivered(db,instance)
 
         lead.wa_status = WAStatus.CONTACTED.value
         if lead.status in (LeadStatus.SCRAPED.value, LeadStatus.ENRICHED.value, LeadStatus.VERIFIED.value):
@@ -488,6 +489,7 @@ def send_single_wa_message(
         disconnected = "disconnect" in err_str.lower() or "closed" in err_str.lower()
         msg.status = "UNKNOWN"
         msg.error_message = err_str[:1000]
+        db.refresh(instance,with_for_update=True)
         tripped = record_wa_send_error(instance, err_str, disconnected=disconnected)
         db.commit()
         return WADispatchOutcome(
@@ -739,6 +741,7 @@ def approve_and_send_wa_draft(
         policy.allow_delivery(db,*approval)
         operation=policy.key("wa-reply",inbound_msg.id)
         inbound_msg.draft_status="UNKNOWN"
+        policy.hold_capacity(db,instance)
         policy.claim(db,operation,"wa-reply")
         policy.allow_delivery(db,*approval)
         res = wa_provider.send_text_message(
@@ -766,7 +769,7 @@ def approve_and_send_wa_draft(
     )
     db.add(outbound)
     if not use_dry_run:
-        record_wa_send_success(instance)
+        policy.delivered(db,instance)
 
     inbound_msg.draft_body = final_body
     inbound_msg.draft_status = "SIMULATED" if use_dry_run else DraftStatus.APPROVED_SENT.value

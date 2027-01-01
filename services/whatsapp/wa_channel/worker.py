@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 
 def run_wa_worker_forever(poll_interval: int = 30) -> None:
+    from b2b_core import policy
+    policy.validate_startup(operator=False)
     dry_run = is_wa_dry_run()
     logger.info("WhatsApp worker started (dry_run=%s, poll_interval=%ss)", dry_run, poll_interval)
     while True:
@@ -33,6 +35,8 @@ def run_wa_worker_forever(poll_interval: int = 30) -> None:
                 )
                 for o in outcomes:
                     logger.info("WA Dispatch msg=%s status=%s detail=%s", o.message_id, o.status, o.detail)
+        except policy.PolicyDenied:
+            pass
         except Exception as exc:  # noqa: BLE001
             logger.exception("WA worker error: %s", exc)
         time.sleep(int(os.getenv("WA_POLL_INTERVAL_SECONDS") or poll_interval))
