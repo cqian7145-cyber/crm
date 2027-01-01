@@ -23,9 +23,10 @@ class Settings(BaseSettings):
     llm_api_base: str = "https://api.deepseek.com/v1"
     llm_api_key: str = ""
     llm_model: str = "deepseek-chat"
-    mock_llm: bool = False
+    mock_llm: bool = True
+    mock_smtp_check: bool = True
     skip_verify_on_low_fit: bool = True
-    enable_dev_endpoints: bool = True
+    enable_dev_endpoints: bool = False
     crawl_timeout_seconds: int = 25
     crawl_max_markdown_chars: int = 8000
 

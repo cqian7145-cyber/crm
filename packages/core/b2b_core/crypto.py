@@ -7,6 +7,8 @@ import hashlib
 import os
 
 from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import Text
+from sqlalchemy.types import TypeDecorator
 
 from b2b_core.config import get_settings
 
@@ -23,6 +25,12 @@ def encrypt_secret(plaintext: str | None) -> str | None:
     cleaned = (plaintext or "").strip()
     if not cleaned:
         return None
+    from b2b_core.policy import private, require
+
+    require(
+        private(os.getenv("APP_SECRET_KEY") or get_settings().app_secret_key),
+        "Configure APP_SECRET_KEY",
+    )
     token = _build_fernet().encrypt(cleaned.encode("utf-8")).decode("utf-8")
     return f"enc:v1:{token}"
 
@@ -52,3 +60,27 @@ def mask_secret(plaintext: str | None) -> str | None:
         return f"{cleaned[:2]}****{cleaned[-2:]}"
     prefix = cleaned[:3] if cleaned[:3].isalpha() or "-" in cleaned[:4] else cleaned[:2]
     return f"{prefix}****{cleaned[-4:]}"
+
+
+class MailSecret(TypeDecorator):
+    """Only the database representation is encrypted. Preserve exact passwords."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        seed = os.getenv("APP_SECRET_KEY") or get_settings().app_secret_key
+        if len(seed) < 32 or seed.startswith(("b2b-lead-studio-default", "change_me")):
+            raise ValueError(
+                "Configure a private APP_SECRET_KEY before storing mail passwords"
+            )
+        return "mail:v1:" + _build_fernet().encrypt(value.encode()).decode()
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if not value.startswith("mail:v1:"):
+            raise ValueError("Unmigrated mail credential")
+        return _build_fernet().decrypt(value[8:].encode()).decode()

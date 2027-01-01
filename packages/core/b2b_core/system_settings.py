@@ -140,14 +140,12 @@ def is_live_discovery_enabled(runtime_mode: str | None) -> bool:
     return (runtime_mode or RuntimeMode.DEMO.value).strip().upper() in {
         RuntimeMode.LIVE_DISCOVERY.value,
         RuntimeMode.LIVE_FULL.value,
-        RuntimeMode.LIVE.value,
     }
 
 
 def is_live_sending_enabled(runtime_mode: str | None) -> bool:
     return (runtime_mode or RuntimeMode.DEMO.value).strip().upper() in {
         RuntimeMode.LIVE_FULL.value,
-        RuntimeMode.LIVE.value,
     }
 
 

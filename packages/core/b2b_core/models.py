@@ -36,6 +36,8 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from b2b_core.database import Base
+from sqlalchemy import JSON as PolicyJSON
+from b2b_core.crypto import MailSecret
 from b2b_core.enums import (
     AccountHealthStatus,
     AcquisitionTaskStatus,
@@ -90,6 +92,7 @@ class TimestampMixin:
 
 class Lead(TimestampMixin, Base):
     __tablename__ = "leads"
+    research_origin: Mapped[str] = mapped_column(String(24),server_default="UNVERIFIED")
     __table_args__ = (
         CheckConstraint(
             "status IN ('SCRAPED','ENRICHED','LOW_FIT','VERIFIED','CONTACTED','REPLIED','SURVEYED','MEETING_BOOKED','SAMPLE_CONFIRMED','DEAL_WON','DISQUALIFIED')",
@@ -412,13 +415,13 @@ class SendingAccount(TimestampMixin, Base):
     smtp_port: Mapped[int] = mapped_column(Integer, nullable=False, default=587, server_default="587")
     smtp_use_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     smtp_username: Mapped[str] = mapped_column(String(320), nullable=False)
-    smtp_password: Mapped[str] = mapped_column(String(512), nullable=False)
+    smtp_password: Mapped[str] = mapped_column(MailSecret(), nullable=False)
 
     imap_host: Mapped[str] = mapped_column(String(255), nullable=False)
     imap_port: Mapped[int] = mapped_column(Integer, nullable=False, default=993, server_default="993")
     imap_use_ssl: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     imap_username: Mapped[str] = mapped_column(String(320), nullable=False)
-    imap_password: Mapped[str] = mapped_column(String(512), nullable=False)
+    imap_password: Mapped[str] = mapped_column(MailSecret(), nullable=False)
 
     daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=40, server_default="40")
     sent_today: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
@@ -491,9 +494,10 @@ class EmailSequence(TimestampMixin, Base):
 
 class EmailLog(TimestampMixin, Base):
     __tablename__ = "email_logs"
+    simulated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         CheckConstraint(
-            "status IN ('QUEUED','SENDING','SENT','FAILED','CANCELLED','REPLIED')",
+            "status IN ('QUEUED','SENDING','SENT','FAILED','CANCELLED','REPLIED','SIMULATED','UNKNOWN')",
             name="ck_email_logs_status",
         ),
         CheckConstraint("step_number >= 1", name="ck_email_logs_step_number"),
@@ -815,7 +819,7 @@ class EmailReply(TimestampMixin, Base):
             name="ck_email_replies_ai_category",
         ),
         CheckConstraint(
-            "draft_status IN ('NOT_NEEDED','PENDING','APPROVED_SENT','DISCARDED')",
+            "draft_status IN ('NOT_NEEDED','PENDING','APPROVED_SENT','DISCARDED','SIMULATED','UNKNOWN')",
             name="ck_email_replies_draft_status",
         ),
     )
@@ -945,7 +949,7 @@ class WAMessage(TimestampMixin, Base):
             name="ck_wa_messages_trigger_type",
         ),
         CheckConstraint(
-            "status IN ('PENDING','SENT','FAILED','CANCELLED','RECEIVED')",
+            "status IN ('PENDING','SENT','FAILED','CANCELLED','RECEIVED','SIMULATED','UNKNOWN')",
             name="ck_wa_messages_status",
         ),
         CheckConstraint(
@@ -953,7 +957,7 @@ class WAMessage(TimestampMixin, Base):
             name="ck_wa_messages_ai_category",
         ),
         CheckConstraint(
-            "draft_status IN ('NOT_NEEDED','PENDING','APPROVED_SENT','DISCARDED')",
+            "draft_status IN ('NOT_NEEDED','PENDING','APPROVED_SENT','DISCARDED','SIMULATED','UNKNOWN')",
             name="ck_wa_messages_draft_status",
         ),
         Index("ix_wa_messages_status_scheduled_at", "status", "scheduled_at"),
@@ -1032,6 +1036,7 @@ class WAMessage(TimestampMixin, Base):
 
 class IntentSignal(Base):
     __tablename__ = "intent_signals"
+    research_origin = mapped_column(String(24), nullable=False, server_default="UNVERIFIED")
     __table_args__ = (
         UniqueConstraint(
             "source_platform",
@@ -1727,6 +1732,7 @@ class SystemSettings(Base):
 
 class AcquisitionTask(Base):
     __tablename__ = "acquisition_tasks"
+    source_policy = mapped_column(PolicyJSON, nullable=True)
     __table_args__ = (
         CheckConstraint(
             "status IN ('PENDING','DISCOVERING','RESEARCHING','GENERATING_PLANS','COMPLETED','PARTIAL_FAILED','CANCELLED','FAILED')",
@@ -1875,4 +1881,3 @@ class OutreachPlan(TimestampMixin, Base):
 
     lead: Mapped[Lead] = relationship(back_populates="outreach_plan")
     task: Mapped[AcquisitionTask | None] = relationship(back_populates="outreach_plans")
-

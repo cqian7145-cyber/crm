@@ -9,6 +9,7 @@ description = "Core FastAPI backend for Cross-Border B2B Outbound & Demand Resea
 requires-python = ">=3.11"
 dependencies = [
     "b2b-core",
+    "itsdangerous==2.2.0",
     "b2b-mailer",
     "b2b-whatsapp",
     "fastapi>=0.115.0,<1.0",

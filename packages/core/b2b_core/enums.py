@@ -59,6 +59,8 @@ class SequenceStatus(StrEnum):
 
 
 class EmailLogStatus(StrEnum):
+    SIMULATED = "SIMULATED"
+    UNKNOWN = "UNKNOWN"
     QUEUED = "QUEUED"
     SENDING = "SENDING"
     SENT = "SENT"
@@ -75,6 +77,8 @@ class ReplyCategory(StrEnum):
 
 
 class DraftStatus(StrEnum):
+    SIMULATED = "SIMULATED"
+    UNKNOWN = "UNKNOWN"
     NOT_NEEDED = "NOT_NEEDED"
     PENDING = "PENDING"
     APPROVED_SENT = "APPROVED_SENT"
@@ -110,6 +114,8 @@ class WATriggerType(StrEnum):
 
 
 class WAMessageStatus(StrEnum):
+    SIMULATED = "SIMULATED"
+    UNKNOWN = "UNKNOWN"
     PENDING = "PENDING"
     SENT = "SENT"
     FAILED = "FAILED"
@@ -262,4 +268,3 @@ class OutreachPlanStatus(StrEnum):
     REVIEWED = "REVIEWED"
     QUEUED_OR_SENT = "QUEUED_OR_SENT"
     SKIPPED = "SKIPPED"
-
