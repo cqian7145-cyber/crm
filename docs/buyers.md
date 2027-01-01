@@ -4,10 +4,13 @@
 
 ## 1. 在 Windows 上启动本地试点
 
+先按 [Phase 0 启动手册](phase0.md) 备份旧库，核对加密密钥及容器。CRM_OPERATOR_TOKEN 用于原工作台，和下面的团队令牌分开保存。团队签署还受全局暂停和正式模式策略约束。
+
 先备份现有数据库。以下命令在仓库根目录的 PowerShell 运行，需要 Docker Compose、Python 和未被占用的端口。已有 .env 时保留原配置。确保其中 DATABASE_URL 指向容器内的 postgres 服务，账号、端口与现有部署匹配。
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+python scripts/phase0_setup.py
+$env:API_PORT = "8010"
 $token = python -c "import secrets; print(secrets.token_urlsafe(32))"
 $members = @{}
 $members[$token] = @{ workspace = 'pilot'; user = 'owner'; role = 'admin' }
@@ -15,7 +18,7 @@ $env:BUYER_MEMBERS = ConvertTo-Json -InputObject $members -Compress
 docker compose --profile full up -d --wait postgres redis
 docker compose --profile full build api web
 docker compose --profile full run --rm --no-deps api python -m alembic -c packages/core/alembic.ini upgrade head
-docker compose --profile full up -d api web
+docker compose --profile full up -d api web acquisition-worker
 Set-Clipboard -Value $token
 Start-Process 'http://localhost:3000/buyers'
 ```

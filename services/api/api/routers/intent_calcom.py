@@ -76,7 +76,9 @@ def list_intent_signals(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    stmt = select(IntentSignal).order_by(desc(IntentSignal.ai_intent_score), desc(IntentSignal.detected_at))
+    from b2b_core import policy
+    origin = "SIMULATED" if policy.mode(db)[0]=="DEMO" else "LIVE"
+    stmt = select(IntentSignal).where(IntentSignal.research_origin==origin).order_by(desc(IntentSignal.ai_intent_score), desc(IntentSignal.detected_at))
     if status:
         stmt = stmt.where(IntentSignal.status == status.upper())
     if source_platform:

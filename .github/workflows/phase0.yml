@@ -109,5 +109,7 @@ jobs:
           python scripts/phase0_smoke.py
           docker compose exec -T api python -c "import httpx; assert httpx.get('http://email-verifier:8081/health').json()['mock_smtp_check'] is True; assert httpx.get('http://enricher:8001/health').is_success"
           docker compose ps
+      - if: failure()
+        run: docker compose logs --tail 50 api web acquisition-worker enricher enrichment-worker mailer
       - if: always()
         run: docker compose down -v

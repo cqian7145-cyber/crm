@@ -28,7 +28,7 @@ def main():
         except HTTPError as exc:
             if exc.code == 401:
                 break
-        except URLError:
+        except (URLError,ConnectionError,TimeoutError):
             pass
         time.sleep(2)
     else:

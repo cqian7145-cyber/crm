@@ -251,5 +251,5 @@ def get_esign_provider(force_mock: bool | None = None) -> BaseESignProvider:
     api_url = os.getenv("DOCUSEAL_API_URL") or settings.docuseal_api_url
     api_key = os.getenv("DOCUSEAL_API_KEY") or settings.docuseal_api_key
     if not api_key:
-        return MockESignProvider()
+        raise ValueError("DocuSeal credentials missing")
     return DocuSealProvider(api_url=api_url, api_key=api_key)

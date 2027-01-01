@@ -1,10 +1,12 @@
-# 跨境 B2B 主动获客、需求调研与冷邮件营销工作台（MVP 生产级）
+# 跨境 B2B 主动获客、需求调研与冷邮件营销工作台（Phase 0 加固试点）
 
+> **首次使用或升级**　先读 [Phase 0 启动与验收](docs/phase0.md)。
+>
 > **买家工作台试点**　首次使用请看 [Windows 启动、令牌配置和 CSV 试跑](docs/buyers.md)。数据库升级后打开 [/buyers](http://localhost:3000/buyers)。原有单用户 API 与新工作区的权限边界不同，多人使用前请核对部署说明。
 
-面向跨境 B2B 卖家（寻找海外线下实体店、区域分销商、本地服务商）的轻量级、高转化主动获客工作台，完整跑通：
+面向跨境 B2B 卖家（寻找海外线下实体店、区域分销商、本地服务商）的轻量级、高转化主动获客工作台，支持分阶段试跑以下流程。
 
-> **Google Maps 线索抓取（Gosom） → 官网补全与清洗（Crawl4AI + LLM） → 邮箱真伪验真（Go Email Verifier） → 多副域名慢速轮询冷邮件 + IMAP 回复停发 → Typebot 交互式采购需求回收**
+> **Google Maps 线索抓取（Gosom） → 官网补全与清洗（受限 HTTP 抓取 + LLM） → 邮箱真伪验真（Go Email Verifier） → 多副域名慢速轮询冷邮件 + IMAP 回复停发 → Typebot 交互式采购需求回收**
 
 ---
 
@@ -30,7 +32,7 @@
 ```mermaid
 flowchart LR
     A["Module 1: Gosom Google Maps Scraper (CSV)"] --> B["FastAPI Core API (:8000)"]
-    B -->|"Redis QUEUE_ENRICH_LEAD"| C["Module 2: Crawl4AI + LLM Enricher (:8001)"]
+    B -->|"Redis QUEUE_ENRICH_LEAD"| C["Module 2: 受限 HTTP 抓取 + LLM Enricher (:8001)"]
     C -->|"POST /v1/verify/batch"| D["Module 3: Go Email Verifier (:8081)"]
     B <--> E[("PostgreSQL 16 + Redis 7")]
     C <--> E
@@ -49,7 +51,7 @@ crm/
 ├── Makefile                      # 一键迁移、测试、smoke-test 与 Docker 构建命令
 ├── packages/core/                # 共享 SQLAlchemy 2.0 模型、Alembic 迁移 (0001/0002)、Redis 队列
 ├── services/email-verifier/      # Go 1.24 邮箱验证微服务（AfterShip/email-verifier，默认端口 8081）
-├── services/enricher/            # Python Crawl4AI + OpenAI 兼容 LLM 破冰服务与 CLI（端口 8001）
+├── services/enricher/            # Python HTTP + OpenAI 兼容 LLM 破冰服务与 CLI（端口 8001）
 ├── services/mailer/              # Python 多发件箱轮询引擎 + 防翻车守卫 + IMAP 监听自动停发
 ├── services/api/                 # FastAPI 核心后端（Gosom 导入、看板、CRUD、Typebot Webhook，端口 8000）
 ├── apps/web/                     # Next.js 15 App Router + TypeScript + Tailwind + Shadcn 风格工作台（端口 3000）
@@ -59,69 +61,25 @@ crm/
 
 ---
 
-## 三、 一键本地启动步骤（Mock / Dry-Run 安全模式）
+## 三、Phase 0 本机启动
 
-### 1. 准备环境变量
-```bash
-cp .env.example .env
-```
-默认 `.env.example` 已开启安全开发开关，**无需真实 25 端口、LLM Key 或真实发信即可完整跑通**：
-- `MOCK_SMTP_CHECK=true`：跳过 25 端口 SMTP 握手（保留语法、一次性域名、Role 账号和 MX 检查）。
-- `MOCK_LLM=true`：使用确定性本地 Mock 生成结构化 `{company_type, main_products, icebreaker}`。
-- `MAILER_DRY_RUN=true`：不建立真实 SMTP 连接，完整走完红线检查、黑名单、7 天限频、轮询与 RFC 5322 `Message-ID` 生成。
-- `IGNORE_TIMEZONE_WINDOW=true`：本地联调跳过工作日 08:30–11:30 窗口限制。
+第一次启动请先看 [Windows 操作步骤、旧库迁移、验收和回退](docs/phase0.md)。已有数据库需要先备份，并保留 APP_SECRET_KEY。下面仅适用于新的本地演示环境。命令失败时先停止并排查。
 
-### 2. 全栈 Docker Compose 一键构建并启动
-```bash
-# 构建所有 5 个微服务镜像
-make build-full
-
-# 启动 Postgres, Redis, Go Verifier, Enricher, API, Mailer, Next.js Web
-make up
-
-# 执行数据库迁移（首次启动）
-docker compose --profile full exec api alembic -c /app/packages/core/alembic.ini upgrade head
-```
-启动后访问：
-- 工作台前端：`http://localhost:3000`
-- FastAPI 文档：`http://localhost:8000/docs`
-- Go 邮箱验证服务：`http://localhost:8081/health`
-
-### 3. 本地源码开发 & 一键冒烟测试
-```bash
-# 启动基础依赖并迁移
-make infra-up
-make migrate
-
-# 运行全套单元与集成测试（Go + Python + Next.js Lint/Build）
-make test-all
-
-# 一键端到端冒烟测试
-make smoke-test        # V1: CSV导入 -> 补全验真 -> Dry-run 轮询 -> Typebot 回调
-make smoke-test-v2     # V2.0: ICP 0-100 打分门控 + IMAP 4 分类与人工审核草稿
-make smoke-test-v2-1   # V2.1: EvolutionAPI WhatsApp 兜底/跟进 + 跨渠道停发与黑名单
-make smoke-test-v2-2   # V2.2: 意图信号雷达 -> 转线索 -> Typebot Cal.com CTA -> HMAC 会议闭环
-make smoke-test-v3     # V3.0: Docling/pgvector 报价库入库 -> 混合 RAG 精准草拟 -> 过期预警
+```powershell
+python scripts/phase0_setup.py
+$env:API_PORT = "8010"
+docker compose --profile full build api web mailer enricher email-verifier
+docker compose --profile full up -d --wait postgres redis
+docker compose --profile full run --rm --no-deps api python -m alembic -c packages/core/alembic.ini upgrade head
+docker compose --profile full up -d --no-build --wait
 ```
 
-> **V3.0 PostgreSQL `pgvector` 升级说明（Alpine → Debian 卷兼容）**：`docker-compose.yml` 已升级为官方 `pgvector/pgvector:pg16`（Debian/glibc）。若本地已有旧版 `postgres:16-alpine`（musl）数据卷，升级前请先执行逻辑备份再重建卷以避免 collation 版本冲突：
-> ```bash
-> docker exec b2b-crm-postgres pg_dump -U b2b_crm -d b2b_crm --no-owner --no-acl > backup.sql
-> docker compose stop postgres && docker compose rm -f postgres && docker volume rm crm_postgres_data
-> docker compose up -d postgres && sleep 5
-> docker exec -i b2b-crm-postgres psql -U b2b_crm -d b2b_crm < backup.sql
-> make migrate
-> ```
+打开 [本地工作台](http://localhost:3000)，用本机 .env 的 CRM_OPERATOR_TOKEN 登录。先创建两家企业的 DEMO 任务查看采集和研究结果。团队成员使用 [买家工作台](docs/buyers.md) 的独立令牌。
 
-### 4. 单 URL 端到端 CLI 验证（Module 2 + Module 3）
-```bash
-# 启动 Go 验证器（MOCK 模式）
-cd services/email-verifier && PORT=8081 MOCK_SMTP_CHECK=true go run ./cmd/server &
-
-# 跑通单 URL 抓取 -> 提邮箱 -> Go 验真 -> AI 破冰 -> Postgres 落库
-MOCK_LLM=true EMAIL_VERIFIER_URL=http://127.0.0.1:8081 \
-  .venv/bin/python -m enricher.cli --url https://sunpeaksolar.example.com --company "SunPeak Solar Distributors LLC" --mock-llm
-```
+- 默认不开启真实投递。模拟发送记录为 SIMULATED，服务商回执不明记录为 UNKNOWN，需人工核对。
+- 数据库、Redis、验邮和补全服务默认仅在容器网络内可用。前端通过同源 /api 访问后端。
+- 旧脚本中的无认证 API、宿主机内部端口和明文回调示例需要调整。自动验收以 [Phase 0 CI](.github/workflows/phase0.yml) 为准。
+- 以下采集和外部渠道仅在具备来源许可、必要授权及合规部署时使用。启用付费来源和邮箱前请阅读 [运行策略](docs/phase0.md)。
 
 ---
 
@@ -137,7 +95,7 @@ MOCK_LLM=true EMAIL_VERIFIER_URL=http://127.0.0.1:8081 \
    - **前端界面**：打开 `/leads`，点击右上角 **「上传 Gosom CSV」**，选择 `results.csv`（或示例文件 `infra/samples/gosom_sample.csv`）。
    - **API 导入**：
      ```bash
-     curl -X POST http://localhost:8000/api/leads/import-gosom \
+     curl -X POST http://localhost:3000/api/leads/import-gosom -H "Authorization: Bearer $CRM_OPERATOR_TOKEN" \
        -F "file=@infra/samples/gosom_sample.csv"
      ```
    导入器会自动按 `cid/place_id`、标准化官网域名与手机号去重，并利用 `timezonefinder` 离线计算客户本地时区。
@@ -202,14 +160,14 @@ MOCK_LLM=true EMAIL_VERIFIER_URL=http://127.0.0.1:8081 \
 工作台 `/signals` 既支持内置轻量 RSS / Mock 扫描（`MOCK_INTENT_FEED=true` 用于离线演示，`MOCK_INTENT_FEED=false` 时扫描 `.env` 中的 `INTENT_RSS_FEEDS`），也暴露标准入站 Webhook 供外部社区监听工具推送动态采购贴。
 
 ### 外部工具推送 Webhook 示例（单条或批量）
-- **Endpoint**：`POST http://<your-api-domain>/api/webhooks/intent-signals`
+- **Endpoint**：`POST https://<your-api-domain>/api/webhooks/intent-signals`
 - **Header**：`X-Webhook-Secret: <INTENT_WEBHOOK_SECRET>`（与 `.env` 一致）
 - **去重机制**：PostgreSQL 联合唯一索引 `(source_platform, external_id)` 自动幂等防重。
 
 ```bash
-curl -X POST http://localhost:8000/api/webhooks/intent-signals \
+curl -X POST http://localhost:3000/api/webhooks/intent-signals \
   -H "Content-Type: application/json" \
-  -H "X-Webhook-Secret: change_me_intent_secret" \
+  -H "X-Webhook-Secret: $INTENT_WEBHOOK_SECRET" \
   -d '{
     "signals": [
       {

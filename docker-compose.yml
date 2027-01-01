@@ -98,6 +98,11 @@ services:
       context: .
       dockerfile: services/enricher/Dockerfile
     container_name: b2b-crm-enricher
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health',timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
     profiles: ["full"]
     restart: unless-stopped
     depends_on:
@@ -127,6 +132,11 @@ services:
       context: .
       dockerfile: services/api/Dockerfile
     container_name: b2b-crm-api
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
     profiles: ["full"]
     restart: unless-stopped
     depends_on:
@@ -199,11 +209,13 @@ services:
   enrichment-worker:
     <<: *enricher
     container_name: b2b-crm-enrichment-worker
+    healthcheck: {disable: true}
     command: ["python", "-m", "enricher.worker"]
 
   acquisition-worker:
     <<: *api
     container_name: b2b-crm-acquisition-worker
+    healthcheck: {disable: true}
     ports: []
     command: ["python", "-m", "api.jobs"]
 
@@ -254,7 +266,13 @@ services:
     profiles: ["full"]
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/session').then(r=>process.exit(r.status===401?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
     environment:
       API_INTERNAL_URL: http://api:8000
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
