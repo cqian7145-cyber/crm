@@ -16,7 +16,7 @@ import logging
 import uuid
 from typing import AsyncGenerator
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
@@ -58,11 +58,23 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 @router.post("", response_model=AcquisitionTaskOut, status_code=201)
 def create_acquisition_task(
     payload: AcquisitionTaskCreateIn,
+    idempotency_key: str | None = Header(default=None,min_length=8,max_length=128),
     db: Session = Depends(get_db),
 ):
     sys_cfg = get_or_create_system_settings(db)
     is_demo = sys_cfg.runtime_mode == "DEMO"
 
+    from b2b_core import policy
+    from sqlalchemy import text
+    request_key=policy.key("task",idempotency_key) if idempotency_key else None
+    request_hash=policy.key("input",sys_cfg.runtime_mode,payload.model_dump())
+    if request_key:
+        db.execute(text("select pg_advisory_xact_lock(hashtextextended(:k,0))"),{"k":request_key})
+        previous=db.scalar(select(AcquisitionTask).where(AcquisitionTask.request_key==request_key))
+        if previous:
+            if previous.request_hash!=request_hash:
+                raise HTTPException(409,"Idempotency-Key reused with different inputs")
+            return previous
     sources = normalize_selected_sources(payload.sources)
     if not is_demo:
         from b2b_core import policy
@@ -72,6 +84,7 @@ def create_acquisition_task(
         if payload.auto_research:
             source_grants(["company_website"])
     task = AcquisitionTask(
+        request_key=request_key, request_hash=request_hash,
         is_demo=is_demo,
         country_market=payload.country_market.strip(),
         target_industry=payload.target_industry.strip(),

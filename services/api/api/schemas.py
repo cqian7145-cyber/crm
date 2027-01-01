@@ -109,6 +109,8 @@ class LeadContactOut(BaseModel):
 
 
 class LeadOut(BaseModel):
+    research_origin: str = "UNVERIFIED"
+    research_evidence: dict | None = None
     id: uuid.UUID
     company_name: str
     category: str | None = None
@@ -609,6 +611,7 @@ class AcquisitionTaskCreateIn(BaseModel):
 
 
 class AcquisitionTaskOut(BaseModel):
+    source_policy: dict | None = None
     id: uuid.UUID
     is_demo: bool
     country_market: str
@@ -662,4 +665,3 @@ class OutreachPlanUpdateIn(BaseModel):
     followup_steps_json: list[dict[str, Any]] | None = None
     key_talking_points_json: list[str] | None = None
     status: str | None = None
-

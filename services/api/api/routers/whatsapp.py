@@ -119,6 +119,8 @@ def list_wa_instances(db: Session = Depends(get_db)):
 
 @router.post("/wa/instances", response_model=WAInstanceOut, status_code=201)
 def create_wa_instance(payload: WAInstanceCreateIn, db: Session = Depends(get_db)):
+    if payload.api_base_url.rstrip("/")!=get_settings().evolution_api_url.rstrip("/"):
+        raise HTTPException(400,"Only the configured Evolution endpoint is allowed")
     existing = db.execute(
         select(WAInstance).where(WAInstance.instance_name == payload.instance_name.strip())
     ).scalar_one_or_none()
@@ -427,7 +429,7 @@ def receive_evolution_webhook(
     _verify_wa_webhook_secret(x_webhook_secret, token)
     from b2b_core import policy
     event=payload.get("data") or payload
-    mid=(event.get("key") or {}).get("id") if isinstance(event,dict) else None
+    mid=event["key"].get("id") if isinstance(event,dict) and isinstance(event.get("key"),dict) else None
     if not policy.reserve(db,policy.key("evolution",payload.get("instance"),mid or payload),"evolution","ACCEPTED"):
         return {"action":"duplicate"}
 

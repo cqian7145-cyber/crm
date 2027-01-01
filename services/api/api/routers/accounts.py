@@ -105,6 +105,7 @@ def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends
     """Probe SMTP and IMAP login connectivity for a configured sending account."""
     import imaplib
     import smtplib
+    import ssl
     import time
 
     acct = db.get(SendingAccount, account_id)
@@ -121,14 +122,14 @@ def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends
     smtp_res: dict[str, object]
     try:
         if acct.smtp_port == 465 and not acct.smtp_use_tls:
-            with smtplib.SMTP_SSL(acct.smtp_host, acct.smtp_port, timeout=5) as server:
+            with smtplib.SMTP_SSL(acct.smtp_host, acct.smtp_port, context=ssl.create_default_context(), timeout=5) as server:
                 server.ehlo()
                 server.login(acct.smtp_username, acct.smtp_password)
         else:
             with smtplib.SMTP(acct.smtp_host, acct.smtp_port, timeout=5) as server:
                 server.ehlo()
                 if acct.smtp_use_tls:
-                    server.starttls()
+                    server.starttls(context=ssl.create_default_context())
                     server.ehlo()
                 server.login(acct.smtp_username, acct.smtp_password)
         smtp_res = {
@@ -148,7 +149,7 @@ def test_sending_account_connection(account_id: uuid.UUID, db: Session = Depends
     imap_res: dict[str, object]
     try:
         if acct.imap_use_ssl:
-            client = imaplib.IMAP4_SSL(acct.imap_host, acct.imap_port, timeout=5)
+            client = imaplib.IMAP4_SSL(acct.imap_host, acct.imap_port, ssl_context=ssl.create_default_context(), timeout=5)
         else:
             client = imaplib.IMAP4(acct.imap_host, acct.imap_port, timeout=5)
         try:

@@ -275,10 +275,11 @@ async def research_lead_for_studio(
         lead.research_error = None
         db.commit()
     except Exception as exc:
-        if not deep_website_crawl and original_url:
-            lead.website_url = original_url
+        db.rollback()
+        lead.research_origin="FAILED"
+        lead.research_evidence={"quality":"failed","error_type":type(exc).__name__}
         lead.research_status = "FAILED"
-        lead.research_error = str(exc)[:500]
+        lead.research_error = type(exc).__name__
         db.commit()
         if refresh_parent_task and lead.task_id:
             refresh_task_counters(db, lead.task_id)

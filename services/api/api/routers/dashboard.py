@@ -175,7 +175,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     deal_won_count = funnel_counts.get(LeadStatus.DEAL_WON.value, 0)
     pending_signatures_count = int(
         db.execute(
-            select(func.count(ESignDocument.id)).where(ESignDocument.lead_id.in_(visible),
+            select(func.count(ESignDocument.id)).where(ESignDocument.lead_id.in_(visible), ESignDocument.provider!="mock" if not demo else True,
                 ESignDocument.status.in_(
                     [ESignDocumentStatus.SENT.value, ESignDocumentStatus.VIEWED.value]
                 )
@@ -185,7 +185,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     )
     declined_signatures_count = int(
         db.execute(
-            select(func.count(ESignDocument.id)).where(ESignDocument.lead_id.in_(visible),
+            select(func.count(ESignDocument.id)).where(ESignDocument.lead_id.in_(visible), ESignDocument.provider!="mock" if not demo else True,
                 ESignDocument.status == ESignDocumentStatus.DECLINED.value
             )
         ).scalar_one()
@@ -193,7 +193,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     )
     signed_deal_value_usd = float(
         db.execute(
-            select(func.coalesce(func.sum(ESignDocument.total_amount), 0)).where(ESignDocument.lead_id.in_(visible),
+            select(func.coalesce(func.sum(ESignDocument.total_amount), 0)).where(ESignDocument.lead_id.in_(visible), ESignDocument.provider!="mock" if not demo else True,
                 ESignDocument.status == ESignDocumentStatus.COMPLETED.value
             )
         ).scalar_one()

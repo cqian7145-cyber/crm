@@ -96,6 +96,14 @@ def configure(app):
                     {"detail": "Webhook disabled or invalid transport"}, 403
                 )
             return await call_next(request)
+        if path.startswith("/api/dev/") and not (
+            enabled("CRM_PRODUCTION") or not cfg.enable_dev_endpoints
+        ):
+            from b2b_core.database import SessionLocal
+            from b2b_core.policy import mode
+            with SessionLocal() as db:
+                if mode(db)[0]!="DEMO":
+                    return JSONResponse({"detail":"DEMO only"},403)
         if path.startswith("/api/dev/") and (
             enabled("CRM_PRODUCTION") or not cfg.enable_dev_endpoints
         ):

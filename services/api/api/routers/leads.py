@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import uuid
 
 import httpx
@@ -574,6 +575,7 @@ def trigger_enrichment(payload: EnrichTriggerIn, db: Session = Depends(get_db)):
             for lead in leads:
                 resp = client.post(
                     f"{settings.enricher_url.rstrip('/')}/v1/enrich",
+                    headers={"X-Internal-Token":os.getenv("CRM_INTERNAL_TOKEN","")},
                     json={"lead_id": str(lead.id)},
                 )
                 resp.raise_for_status()
@@ -583,7 +585,7 @@ def trigger_enrichment(payload: EnrichTriggerIn, db: Session = Depends(get_db)):
     r = get_redis_client()
     queued_ids: list[str] = []
     for lead in leads:
-        enqueue_job(r, QUEUE_ENRICH_LEAD, {"lead_id": str(lead.id)})
+        enqueue_job(r, QUEUE_ENRICH_LEAD, {"lead_id": str(lead.id),"job_id":str(uuid.uuid4())})
         queued_ids.append(str(lead.id))
     r.close()
     return {"mode": "async", "queued": len(queued_ids), "lead_ids": queued_ids}

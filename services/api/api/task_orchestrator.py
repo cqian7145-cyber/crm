@@ -174,6 +174,8 @@ async def _research_single_lead_isolated(
             lead = lead_db.get(Lead, lead_id)
             if lead is not None:
                 lead.research_status = "FAILED"
+                lead.research_origin = "FAILED"
+                lead.research_evidence={"quality":"failed"}
                 lead.research_error = f"研究超时（>{int(PER_LEAD_TIMEOUT_SECONDS)}s）"
                 lead_db.commit()
             logger.warning("Lead %s research timed out in task %s", lead_id, task_id)
@@ -182,9 +184,11 @@ async def _research_single_lead_isolated(
             lead = lead_db.get(Lead, lead_id)
             if lead is not None:
                 lead.research_status = "FAILED"
-                lead.research_error = str(exc)[:500]
+                lead.research_origin = "FAILED"
+                lead.research_evidence={"quality":"failed"}
+                lead.research_error = type(exc).__name__
                 lead_db.commit()
-            logger.warning("Lead %s research failed in task %s: %s", lead_id, task_id, exc)
+            logger.warning("Lead %s research failed in task %s: %s", lead_id, task_id, type(exc).__name__)
         finally:
             lead_db.close()
 
@@ -225,7 +229,7 @@ async def _generate_plan_isolated(
             await asyncio.to_thread(_plan,lead_id,my_product)
             succeeded = True
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Plan generation failed for lead %s in task %s: %s", lead_id, task_id, exc)
+            logger.warning("Plan generation failed for lead %s in task %s: %s", lead_id, task_id, type(exc).__name__)
 
         async with progress_lock:
             completed_counter[0] += 1
@@ -310,6 +314,10 @@ async def run_acquisition_task_async(
             task.current_step = f"已拉取 {len(businesses)} 条候选企业，正在跨源去重入库..."
             _emit_task_snapshot(db, task)
 
+            from b2b_core import policy
+            policy.require(is_demo==(policy.mode(db)[0]=="DEMO"),"Runtime mode changed")
+            if not is_demo:
+                policy.require(task.source_policy==policy.sources(sources),"Source permissions changed")
             leads, deduped_count = persist_discovered_businesses(
                 db,
                 task=task,

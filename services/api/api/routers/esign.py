@@ -385,13 +385,14 @@ def simulate_docuseal_webhook(
         "1",
         "yes",
     )
-    if not (dev_enabled or is_mock_esign()):
+    if not dev_enabled or not is_mock_esign() or policy.mode(db)[0]!="DEMO":
         raise HTTPException(status_code=403, detail="Dev simulation endpoints are disabled")
 
     doc = db.get(ESignDocument, payload.document_id)
     if doc is None:
         raise HTTPException(status_code=404, detail="E-Sign document not found")
 
+    policy.require(doc.provider=="mock","Only simulated documents may be used here")
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
     base_url = (os.getenv("ESIGN_PUBLIC_BASE_URL") or settings.esign_public_base_url or "http://localhost:3000").rstrip("/")
     simulated_payload: dict[str, Any] = {

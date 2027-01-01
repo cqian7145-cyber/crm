@@ -113,7 +113,7 @@ def _check_email_verifier() -> dict[str, Any]:
             "target": "email_verifier",
             "ok": False,
             "latency_ms": latency,
-            "message": f"无法连接 Go 验邮服务（{base_url}）：{exc}",
+            "message": f"无法连接 Go 验邮服务（{base_url}）：{type(exc).__name__}",
             "details": {"url": base_url},
         }
 
@@ -160,22 +160,11 @@ def _check_llm(db: Session) -> dict[str, Any]:
                     "message": f"LLM API Key 鉴权失败（HTTP {chat_resp.status_code}），请核对 Key 是否有效。",
                     "details": {"provider": cfg.provider, "status_code": chat_resp.status_code},
                 }
-            # Fallback to /models if gateway restricts chat parameters
-            resp = client.get(f"{cfg.base_url.rstrip('/')}/models", headers={"Authorization": f"Bearer {cfg.api_key}"})
-            latency = int((time.perf_counter() - t0) * 1000)
-            if resp.status_code == 200:
-                return {
-                    "target": "llm",
-                    "ok": True,
-                    "latency_ms": latency,
-                    "message": f"LLM（{cfg.provider} / {cfg.model}）连通性正常（{latency}ms）。",
-                    "details": {"provider": cfg.provider, "model": cfg.model, "status_code": 200},
-                }
             return {
                 "target": "llm",
                 "ok": False,
                 "latency_ms": latency,
-                "message": f"LLM 接口返回 HTTP {chat_resp.status_code}：{chat_resp.text[:160]}",
+                "message": f"LLM 接口返回 HTTP {chat_resp.status_code}",
                 "details": {"provider": cfg.provider, "status_code": chat_resp.status_code},
             }
     except Exception as exc:  # noqa: BLE001
@@ -184,7 +173,7 @@ def _check_llm(db: Session) -> dict[str, Any]:
             "target": "llm",
             "ok": False,
             "latency_ms": latency,
-            "message": f"连接 LLM（{cfg.base_url}）超时或网络不可达：{exc}",
+            "message": f"连接 LLM（{cfg.base_url}）超时或网络不可达：{type(exc).__name__}",
             "details": {"provider": cfg.provider, "base_url": cfg.base_url},
         }
 
@@ -215,7 +204,7 @@ def _check_discovery(db: Session) -> dict[str, Any]:
                     "target": "discovery",
                     "ok": False,
                     "latency_ms": latency,
-                    "message": f"无法连接 Gosom Sidecar（{sidecar_url}）：{exc}",
+                    "message": f"无法连接 Gosom Sidecar（{sidecar_url}）：{type(exc).__name__}",
                     "details": {"provider": "gosom"},
                 }
         resolved_bin = shutil.which(bin_path)
@@ -285,7 +274,7 @@ def _check_discovery(db: Session) -> dict[str, Any]:
             "target": "discovery",
             "ok": False,
             "latency_ms": latency,
-            "message": f"连接 {cfg.provider} 失败：{exc}",
+            "message": f"连接 {cfg.provider} 失败：{type(exc).__name__}",
             "details": {"provider": cfg.provider},
         }
 
@@ -330,7 +319,7 @@ def _check_web_search(db: Session) -> dict[str, Any]:
             "target": "web_search",
             "ok": False,
             "latency_ms": latency,
-            "message": f"连接 Serper Web Search 失败：{exc}",
+            "message": f"连接 Serper Web Search 失败：{type(exc).__name__}",
             "details": {"provider": "serper_web"},
         }
 
