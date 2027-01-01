@@ -1,5 +1,6 @@
 "use client";
 
+import { Press, Sheet, Swap } from "@/components/ui/motion";
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -110,35 +111,28 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 backdrop-blur-[2px] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="首次使用配置向导"
-      data-testid="onboarding-modal"
-    >
-      <div className="w-full max-w-lg rounded-xl border border-zinc-200 bg-white shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 bg-zinc-50/70">
+    <Sheet close={()=>{if(!busy)void handleSkip()}} title="首次使用配置向导" testId="onboarding-modal" className="w-full max-w-lg max-h-[92dvh] bg-white overflow-y-auto">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center">
+            <div className="h-8 w-8 rounded-lg bg-blue-500 text-white flex items-center justify-center">
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-zinc-900">欢迎使用 B2B Lead Studio</h2>
-              <p className="text-[11px] text-zinc-500">
+              <h2 className="text-sm font-semibold text-slate-900">欢迎使用 B2B Lead Studio</h2>
+              <p className="text-[11px] text-slate-500">
                 60 秒完成冷启动，跑通「找客户 → 研究客户 → 生成开发方案」
               </p>
             </div>
           </div>
-          <button
+          <Press
             type="button"
             onClick={handleSkip}
             disabled={busy}
-            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-200/60 hover:text-zinc-700"
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
             title="跳过向导"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Press>
         </div>
 
         {/* Step Indicator */}
@@ -152,10 +146,10 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
               key={s.n}
               className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium text-center border ${
                 step === s.n
-                  ? "bg-zinc-900 text-white border-zinc-900"
+                  ? "bg-blue-500 text-white border-blue-500"
                   : step > s.n
                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-zinc-50 text-zinc-400 border-zinc-200"
+                  : "bg-slate-50 text-slate-400 border-slate-200"
               }`}
             >
               {s.label}
@@ -163,7 +157,7 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
           ))}
         </div>
 
-        <div className="p-5 space-y-4">
+        <Swap id={step} className="p-5 space-y-4">
           {error && (
             <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {error}
@@ -172,64 +166,64 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
 
           {step === 1 && (
             <div className="space-y-3">
-              <p className="text-xs text-zinc-600">
+              <p className="text-xs text-slate-600">
                 选择你的起步方式。演示模式零 API 消耗、不发真实邮件，随时可一键清理并切换至「真实找客户 · 安全模式」。
               </p>
-              <button
+              <Press
                 type="button"
                 data-testid="onboarding-mode-demo"
                 onClick={() => setModeChoice("DEMO")}
                 className={`w-full text-left rounded-lg border p-3.5 transition-all ${
                   modeChoice === "DEMO"
-                    ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900"
-                    : "border-zinc-200 hover:border-zinc-300"
+                    ? "border-blue-500 bg-slate-50 ring-1 ring-blue-500"
+                    : "border-slate-200 hover:border-slate-300"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-medium text-xs text-zinc-900">
+                  <div className="flex items-center gap-2 font-medium text-xs text-slate-900">
                     <FlaskConical className="h-4 w-4 text-amber-600" />
                     <span>先用演示模式 30 秒体验全流程（推荐）</span>
                   </div>
-                  {modeChoice === "DEMO" && <CheckCircle2 className="h-4 w-4 text-zinc-900" />}
+                  {modeChoice === "DEMO" && <CheckCircle2 className="h-4 w-4 text-slate-900" />}
                 </div>
-                <p className="mt-1 text-[11px] text-zinc-500 pl-6">
+                <p className="mt-1 text-[11px] text-slate-500 pl-6">
                   零成本、免配置，使用贴合你行业的模拟企业跑通采集、验邮、AI 匹配评分与开发方案生成。
                 </p>
-              </button>
+              </Press>
 
-              <button
+              <Press
                 type="button"
                 data-testid="onboarding-mode-live"
                 onClick={() => setModeChoice("LIVE_DISCOVERY")}
                 className={`w-full text-left rounded-lg border p-3.5 transition-all ${
                   modeChoice === "LIVE_DISCOVERY"
-                    ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900"
-                    : "border-zinc-200 hover:border-zinc-300"
+                    ? "border-blue-500 bg-slate-50 ring-1 ring-blue-500"
+                    : "border-slate-200 hover:border-slate-300"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-medium text-xs text-zinc-900">
+                  <div className="flex items-center gap-2 font-medium text-xs text-slate-900">
                     <Compass className="h-4 w-4 text-sky-600" />
                     <span>直接配置 DeepSeek / Gemini + 采集源跑真实客户</span>
                   </div>
                   {modeChoice === "LIVE_DISCOVERY" && (
-                    <CheckCircle2 className="h-4 w-4 text-zinc-900" />
+                    <CheckCircle2 className="h-4 w-4 text-slate-900" />
                   )}
                 </div>
-                <p className="mt-1 text-[11px] text-zinc-500 pl-6">
+                <p className="mt-1 text-[11px] text-slate-500 pl-6">
                   前往「集成与设置」填入大模型与采集源 Key，以「真实找客户 · 安全模式」运行（自动锁定发信防误发）。
                 </p>
-              </button>
+              </Press>
             </div>
           )}
 
           {step === 2 && (
             <div className="space-y-3">
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-slate-500">
                 以下内容将保存为你的默认业务模板，后续打开工作台自动预填。
               </p>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   我的主营产品与核心卖点
                 </label>
                 <Input
@@ -240,7 +234,7 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   默认目标市场（国家 / 地区）
                 </label>
                 <Input
@@ -251,7 +245,7 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   目标客户类型 / 行业
                 </label>
                 <Input
@@ -265,43 +259,43 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
           )}
 
           {step === 3 && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-2 text-xs">
-              <div className="font-medium text-zinc-900 flex items-center gap-1.5">
-                <Rocket className="h-4 w-4 text-zinc-900" />
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
+              <div className="font-medium text-slate-900 flex items-center gap-1.5">
+                <Rocket className="h-4 w-4 text-slate-900" />
                 <span>准备就绪，即将进入工作台并启动首个获客任务</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-zinc-600">
+              <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-slate-600">
                 <div>
-                  <span className="text-zinc-400">运行模式：</span>
-                  <strong className="text-zinc-900">
+                  <span className="text-slate-400">运行模式：</span>
+                  <strong className="text-slate-900">
                     {modeChoice === "DEMO" ? "演示模式 (DEMO)" : "真实找客户 · 安全模式"}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-zinc-400">目标数量：</span>
-                  <strong className="text-zinc-900">20 家企业</strong>
+                  <span className="text-slate-400">目标数量：</span>
+                  <strong className="text-slate-900">20 家企业</strong>
                 </div>
                 <div>
-                  <span className="text-zinc-400">默认市场：</span>
-                  <strong className="text-zinc-900">{countryMarket}</strong>
+                  <span className="text-slate-400">默认市场：</span>
+                  <strong className="text-slate-900">{countryMarket}</strong>
                 </div>
                 <div>
-                  <span className="text-zinc-400">目标客户：</span>
-                  <strong className="text-zinc-900">{targetIndustry}</strong>
+                  <span className="text-slate-400">目标客户：</span>
+                  <strong className="text-slate-900">{targetIndustry}</strong>
                 </div>
                 <div className="col-span-2">
-                  <span className="text-zinc-400">主营产品：</span>
-                  <strong className="text-zinc-900">{myProduct}</strong>
+                  <span className="text-slate-400">主营产品：</span>
+                  <strong className="text-slate-900">{myProduct}</strong>
                 </div>
               </div>
-              <p className="text-[11px] text-zinc-500 pt-1">
+              <p className="text-[11px] text-slate-500 pt-1">
                 系统将自动采集目标企业、深度抓取官网并调用 Go 验邮服务检测联系方式、计算 0–100 采购匹配度。
               </p>
             </div>
           )}
-        </div>
+        </Swap>
 
-        <div className="flex items-center justify-between px-5 py-3.5 border-t border-zinc-100 bg-zinc-50/70">
+        <div className="flex items-center justify-between px-5 py-3.5 border-t border-slate-100 bg-slate-50/70">
           <Button
             type="button"
             variant="ghost"
@@ -347,7 +341,6 @@ export function OnboardingModal({ settings, onCompleted }: OnboardingModalProps)
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

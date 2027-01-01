@@ -1,3 +1,4 @@
+import { Press } from "@/components/ui/motion";
 import { useEffect, useState } from "react";
 import { Board, Call, Product, Run } from "./types";
 
@@ -100,9 +101,9 @@ export function DiscoveryPanel({
           {r.observations || 0} · 新企业 {r.added}
         </span>
         {r.task ? (
-          <button data-primary onClick={() => run(() => open(r.task!))}>
+          <Press data-primary onClick={() => run(() => open(r.task!))}>
             查看本批客户 →
-          </button>
+          </Press>
         ) : (
           <span>本轮没有新增证据</span>
         )}
@@ -303,7 +304,7 @@ export function DiscoveryPanel({
             </>
           )}
           {!product && (
-            <div className="grid gap-3 sm:grid-cols-4 rounded-xl bg-zinc-50 p-3">
+            <div className="grid gap-3 sm:grid-cols-4 rounded-xl bg-slate-50 p-3">
               {[
                 ["sku", "SKU"],
                 ["category", "商品品类"],
@@ -332,17 +333,17 @@ export function DiscoveryPanel({
               </label>
             </div>
           )}
-          <button
+          <Press
             data-primary
             disabled={
               !!locked || (fromCRM && !data.legacy.some((t) => t.id === legacy))
             }
           >
             {fromCRM ? "预览任务并关联" : "立即搜索并保存"}
-          </button>
+          </Press>
         </form>
         {result && (
-          <div className="mt-3 bg-teal-50 rounded-lg p-3">
+          <div className="mt-3 bg-blue-50 rounded-lg p-3">
             {outcome(result)}
           </div>
         )}
@@ -350,7 +351,7 @@ export function DiscoveryPanel({
       <section>
         <div className="flex justify-between">
           <h2>搜索记录与计划</h2>
-          <button
+          <Press
             onClick={() =>
               run(async () => {
                 setData(await call<Catalog>("/discovery"));
@@ -359,7 +360,7 @@ export function DiscoveryPanel({
             }
           >
             刷新记录
-          </button>
+          </Press>
         </div>
         {!data.jobs.length && (
           <p>首次搜索后可在这里查看结果、继续翻页或停止计划。</p>
@@ -378,20 +379,20 @@ export function DiscoveryPanel({
                   : "单次搜索"}
             </p>
             {j.runs[0] && outcome(j.runs[0])}
-            <button
+            <Press
               disabled={j.running}
               onClick={() => update("/discovery/" + j.id + "/run", {})}
             >
               继续搜索
-            </button>{" "}
-            <button
+            </Press>{" "}
+            <Press
               onClick={() => {
                 if (confirm("停止计划并删除搜索记录？已入库企业会保留。"))
                   update("/discovery/" + j.id, undefined, "DELETE");
               }}
             >
               停止并删除
-            </button>
+            </Press>
             <details>
               <summary>近 {j.runs.length} 轮</summary>
               {j.runs.map((r) => (

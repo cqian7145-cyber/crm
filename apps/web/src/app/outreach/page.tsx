@@ -1,5 +1,6 @@
 "use client";
 
+import { Press, Swap } from "@/components/ui/motion";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -372,66 +373,66 @@ function OutreachCenterInner() {
     <div className="space-y-4">
       {/* Header & 3 Workflow Tabs */}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-900">AI 营销中心</h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            批量人工审核开发方案 → 红线校验排入发信队列 → 回收 Typebot 需求调研与 AI 分类回信
+        <div data-enter>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">AI 营销中心</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            审核开发信，跟进发送进度和客户回复。
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-1 text-xs">
-            <button
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+            <Press
               type="button"
-              onClick={() => setTab("review")}
+              indicator="outreach-tab" selected={tab==="review"} onClick={() => setTab("review")}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${
-                tab === "review" ? "bg-zinc-900 text-white font-medium" : "text-zinc-600 hover:text-zinc-900"
+                tab === "review" ? "bg-blue-500 text-white font-medium" : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              开发信人工审核台
+              开发信审核
               <span
                 className={`ml-0.5 rounded-full px-1.5 text-[10px] tabular-nums ${
-                  tab === "review" ? "bg-white/20 text-white" : "bg-zinc-100 text-zinc-700"
+                  tab === "review" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
                 }`}
               >
                 {draftCount}
               </span>
-            </button>
-            <button
+            </Press>
+            <Press
               type="button"
-              onClick={() => setTab("active")}
+              indicator="outreach-tab" selected={tab==="active"} onClick={() => setTab("active")}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${
-                tab === "active" ? "bg-zinc-900 text-white font-medium" : "text-zinc-600 hover:text-zinc-900"
+                tab === "active" ? "bg-blue-500 text-white font-medium" : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <Send className="h-3.5 w-3.5" />
-              发信进度与需求调研
+              发信进度
               <span
                 className={`ml-0.5 rounded-full px-1.5 text-[10px] tabular-nums ${
-                  tab === "active" ? "bg-white/20 text-white" : "bg-zinc-100 text-zinc-700"
+                  tab === "active" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
                 }`}
               >
                 {queuedCount}
               </span>
-            </button>
-            <button
+            </Press>
+            <Press
               type="button"
-              onClick={() => setTab("replies")}
+              indicator="outreach-tab" selected={tab==="replies"} onClick={() => setTab("replies")}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${
-                tab === "replies" ? "bg-zinc-900 text-white font-medium" : "text-zinc-600 hover:text-zinc-900"
+                tab === "replies" ? "bg-blue-500 text-white font-medium" : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <Inbox className="h-3.5 w-3.5" />
-              AI 回复审核收件箱
+              回复审核
               <span
                 className={`ml-0.5 rounded-full px-1.5 text-[10px] tabular-nums ${
-                  tab === "replies" ? "bg-white/20 text-white" : "bg-zinc-100 text-zinc-700"
+                  tab === "replies" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
                 }`}
               >
                 {pendingRepliesCount}
               </span>
-            </button>
+            </Press>
           </div>
           <Button
             type="button"
@@ -468,45 +469,46 @@ function OutreachCenterInner() {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 1: 开发信人工审核台 (Review & Launch)                             */}
+      {/* TAB 1: 开发信审核 (Review & Launch)                             */}
       {/* =================================================================== */}
+      <Swap id={tab}>
       {tab === "review" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left Pane: DRAFT outreach plans sorted by ICP match score desc */}
           <Card className="lg:col-span-4 overflow-hidden flex flex-col">
-            <div className="px-3.5 py-2.5 border-b border-zinc-200 bg-zinc-50/70 flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-zinc-900">
+            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-900">
                 待审核开发方案（{reviewData?.items.length || 0}）
               </span>
-              <div className="inline-flex rounded border border-zinc-200 bg-white p-0.5 text-[11px]">
-                <button
+              <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 text-[11px]">
+                <Press
                   type="button"
-                  onClick={() => setPlanFilter("DRAFT")}
+                  indicator="plan-view" selected={planFilter==="DRAFT"} onClick={() => setPlanFilter("DRAFT")}
                   className={`px-2 py-0.5 rounded ${
-                    planFilter === "DRAFT" ? "bg-zinc-900 text-white" : "text-zinc-600"
+                    planFilter === "DRAFT" ? "bg-blue-500 text-white" : "text-slate-600"
                   }`}
                 >
                   仅待审 ({draftCount})
-                </button>
-                <button
+                </Press>
+                <Press
                   type="button"
-                  onClick={() => setPlanFilter("ALL")}
+                  indicator="plan-view" selected={planFilter==="ALL"} onClick={() => setPlanFilter("ALL")}
                   className={`px-2 py-0.5 rounded ${
-                    planFilter === "ALL" ? "bg-zinc-900 text-white" : "text-zinc-600"
+                    planFilter === "ALL" ? "bg-blue-500 text-white" : "text-slate-600"
                   }`}
                 >
                   全部
-                </button>
+                </Press>
               </div>
             </div>
 
             {!reviewData || reviewData.items.length === 0 ? (
               <div className="p-8 text-center space-y-2.5">
-                <Sparkles className="h-7 w-7 text-zinc-300 mx-auto" />
-                <div className="text-xs font-medium text-zinc-700">
+                <Sparkles className="h-7 w-7 text-blue-100 mx-auto" />
+                <div className="text-xs font-medium text-slate-700">
                   {planFilter === "DRAFT" ? "所有待审核开发方案已清空！" : "暂无开发方案"}
                 </div>
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[11px] text-slate-500">
                   可在「工作台」批量生成高匹配客户开发方案，随后回到这里连续审核并排入发送。
                 </p>
                 <Link href="/">
@@ -516,16 +518,16 @@ function OutreachCenterInner() {
                 </Link>
               </div>
             ) : (
-              <div className="divide-y divide-zinc-100 max-h-[680px] overflow-y-auto">
+              <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
                 {reviewData.items.map((item) => {
                   const selected = item.id === activePlan?.id;
                   return (
-                    <button
+                    <Press
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedPlanId(item.id)}
                       className={`w-full text-left p-3.5 transition-colors space-y-1.5 ${
-                        selected ? "bg-zinc-900 text-white" : "hover:bg-zinc-50 text-zinc-900"
+                        selected ? "bg-blue-500 text-white" : "hover:bg-slate-50 text-slate-900"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -548,8 +550,8 @@ function OutreachCenterInner() {
                           <span
                             className={`text-[10px] px-1.5 py-0.5 rounded border ${
                               selected
-                                ? "border-zinc-700 text-zinc-200 bg-zinc-800"
-                                : "border-zinc-200 text-zinc-600 bg-zinc-100"
+                                ? "border-blue-400 text-blue-50 bg-blue-600"
+                                : "border-slate-200 text-slate-600 bg-slate-100"
                             }`}
                           >
                             {item.lead.customer_type}
@@ -558,7 +560,7 @@ function OutreachCenterInner() {
                         {item.lead.recommended_action && (
                           <span
                             className={`text-[10px] ${
-                              selected ? "text-zinc-300" : "text-zinc-500"
+                              selected ? "text-blue-100" : "text-slate-500"
                             }`}
                           >
                             · {item.lead.recommended_action}
@@ -589,7 +591,7 @@ function OutreachCenterInner() {
                           </Badge>
                         </div>
                       )}
-                    </button>
+                    </Press>
                   );
                 })}
               </div>
@@ -599,25 +601,25 @@ function OutreachCenterInner() {
           {/* Right Pane: Email Editor + Day 3/7 Preview + Reference Card + 3 Action Buttons */}
           <div className="lg:col-span-8 space-y-4">
             {!activePlan ? (
-              <Card className="p-12 text-center text-xs text-zinc-400">
+              <Card className="p-12 text-center text-xs text-slate-400">
                 请在左侧选择一条客户开发方案开始审核。
               </Card>
             ) : (
               <>
                 <Card className="p-5 space-y-4">
                   {/* Active Plan Header */}
-                  <div className="flex items-start justify-between gap-3 flex-wrap border-b border-zinc-100 pb-3">
+                  <div className="flex items-start justify-between gap-3 flex-wrap border-b border-slate-100 pb-3">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-sm font-semibold text-zinc-900">
+                        <h2 className="text-sm font-semibold text-slate-900">
                           {activePlan.lead.company_name}
                         </h2>
                         {emailBadgeForReview(activePlan)}
                         {activePlan.lead.is_demo && <Badge variant="warning">演示</Badge>}
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-slate-500 mt-0.5">
                         收件邮箱：
-                        <span className="font-mono text-zinc-800">
+                        <span className="font-mono text-slate-800">
                           {activePlan.queue_eligibility.valid_email ||
                             activePlan.lead.primary_email ||
                             "未检测到有效邮箱"}
@@ -652,7 +654,7 @@ function OutreachCenterInner() {
                   {/* First-Touch Email Editor */}
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
                         首封开发信主题
                       </label>
                       <Input
@@ -662,7 +664,7 @@ function OutreachCenterInner() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
                         首封开发信正文（纯文本高送达率）
                       </label>
                       <Textarea
@@ -674,24 +676,24 @@ function OutreachCenterInner() {
                     </div>
 
                     {/* Survey Link Toggle */}
-                    <div className="flex items-center justify-between flex-wrap gap-2 rounded-md bg-zinc-50 border border-zinc-200/80 px-3 py-2 text-xs">
-                      <label className="inline-flex items-center gap-2 cursor-pointer text-zinc-800">
+                    <div className="flex items-center justify-between flex-wrap gap-2 rounded-md bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs">
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-slate-800">
                         <input
                           type="checkbox"
                           checked={includeSurveyLink}
                           onChange={(e) => setIncludeSurveyLink(e.target.checked)}
-                          className="rounded border-zinc-300"
+                          className="rounded border-slate-300"
                         />
                         <span>在文末附带 Typebot 60 秒采购需求调研链接</span>
                       </label>
-                      <span className="text-[10px] font-mono text-zinc-400 truncate max-w-[260px]">
+                      <span className="text-[10px] font-mono text-slate-400 truncate max-w-[260px]">
                         {activePlan.survey_link}
                       </span>
                     </div>
                   </div>
 
                   {/* 3 Explicit Review Action Buttons */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 flex-wrap">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
                     <Button
                       type="button"
                       variant="ghost"
@@ -735,8 +737,8 @@ function OutreachCenterInner() {
                 {/* Auto-Expanded Day 3 / Day 7 Follow-up Sequence Preview */}
                 <Card className="p-4 space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-zinc-700" />
-                    <h3 className="text-xs font-semibold text-zinc-900">
+                    <Clock className="h-4 w-4 text-slate-700" />
+                    <h3 className="text-xs font-semibold text-slate-900">
                       自动展开：Day 3 / Day 7 跟进序列预览（批准入队时将一并排期）
                     </h3>
                   </div>
@@ -746,16 +748,16 @@ function OutreachCenterInner() {
                       .map((step, idx) => (
                         <div
                           key={`${step.day_offset}-${idx}`}
-                          className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-1.5"
+                          className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5"
                         >
                           <div className="flex items-center gap-1.5">
                             <Badge variant="info">Day {step.day_offset}</Badge>
                             <Badge variant="neutral">{step.channel}</Badge>
-                            <span className="text-[11px] font-medium text-zinc-900 truncate">
+                            <span className="text-[11px] font-medium text-slate-900 truncate">
                               {step.objective}
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-600 whitespace-pre-wrap leading-relaxed">
+                          <p className="text-[11px] text-slate-600 whitespace-pre-wrap leading-relaxed">
                             {step.message_draft}
                           </p>
                         </div>
@@ -765,10 +767,10 @@ function OutreachCenterInner() {
 
                 {/* Collapsible Reference Card: AI Summary & Product Recommendations */}
                 <Card className="overflow-hidden">
-                  <button
+                  <Press
                     type="button"
                     onClick={() => setRefCardOpen((v) => !v)}
-                    className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-800 bg-zinc-50/60 hover:bg-zinc-100/70"
+                    className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-slate-800 bg-slate-50/60 hover:bg-slate-100/70"
                   >
                     <span className="flex items-center gap-1.5">
                       {refCardOpen ? (
@@ -776,19 +778,19 @@ function OutreachCenterInner() {
                       ) : (
                         <ChevronRight className="h-4 w-4" />
                       )}
-                      <Package className="h-3.5 w-3.5 text-zinc-600" />
+                      <Package className="h-3.5 w-3.5 text-slate-600" />
                       <span>参考卡：客户 AI 研究摘要与产品推荐策略</span>
                     </span>
-                    <span className="text-[11px] text-zinc-400">
+                    <span className="text-[11px] text-slate-400">
                       {activePlan.recommended_products_json.length} 条推荐策略
                     </span>
-                  </button>
+                  </Press>
                   {refCardOpen && (
-                    <div className="p-4 space-y-3 border-t border-zinc-100 text-xs">
+                    <div className="p-4 space-y-3 border-t border-slate-100 text-xs">
                       {(activePlan.lead.business_summary || activePlan.lead.icp_reason) && (
-                        <div className="rounded-md bg-zinc-50 border border-zinc-200/70 p-3 space-y-1">
-                          <div className="text-[11px] font-semibold text-zinc-700">AI 客户研究结论</div>
-                          <p className="text-zinc-700 leading-relaxed">
+                        <div className="rounded-md bg-slate-50 border border-slate-200/70 p-3 space-y-1">
+                          <div className="text-[11px] font-semibold text-slate-700">AI 客户研究结论</div>
+                          <p className="text-slate-700 leading-relaxed">
                             {activePlan.lead.business_summary || activePlan.lead.icp_reason}
                           </p>
                         </div>
@@ -797,10 +799,10 @@ function OutreachCenterInner() {
                         {activePlan.recommended_products_json.map((prod, idx) => (
                           <div
                             key={`${prod.item_name}-${idx}`}
-                            className="rounded-md border border-zinc-200 p-2.5 space-y-1"
+                            className="rounded-md border border-slate-200 p-2.5 space-y-1"
                           >
-                            <div className="font-semibold text-zinc-900">{prod.item_name}</div>
-                            <div className="text-[11px] text-zinc-600">{prod.angle}</div>
+                            <div className="font-semibold text-slate-900">{prod.item_name}</div>
+                            <div className="text-[11px] text-slate-600">{prod.angle}</div>
                             <div className="text-[11px] text-emerald-700 font-medium">
                               {prod.suggested_moq_or_offer}
                             </div>
@@ -817,7 +819,7 @@ function OutreachCenterInner() {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 2: 发信进度与需求调研 (Active Outreach & Surveys)                 */}
+      {/* TAB 2: 发信进度 (Active Outreach & Surveys)                 */}
       {/* =================================================================== */}
       {tab === "active" && (
         <div className="space-y-4">
@@ -825,7 +827,7 @@ function OutreachCenterInner() {
           <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="text-sm font-semibold text-zinc-900">自动发信总控与队列健康</span>
+                <span className="text-sm font-semibold text-slate-900">自动发信总控与队列健康</span>
                 <Badge variant={overview?.outreach_paused ? "warning" : "success"}>
                   {overview?.outreach_paused ? "全局已暂停" : "调度运行中"}
                 </Badge>
@@ -863,15 +865,15 @@ function OutreachCenterInner() {
               </div>
             </div>
 
-            <div className="rounded-lg border bg-zinc-50 p-3 text-xs text-zinc-700">
+            <div className="rounded-lg border bg-slate-50 p-3 text-xs text-slate-700">
               模拟记录 {overview?.queue_stats.simulated ?? 0} 封，不计入已发送。
               <strong className="ml-2 text-amber-900">待核实 {overview?.queue_stats.unknown ?? 0} 封</strong>
               {!!overview?.queue_stats.unknown && " · 请用 Message-ID 核对服务商日志，系统不会自动重发。"}
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
-                <div className="text-[11px] text-zinc-500">待发排期 (QUEUED)</div>
-                <div className="text-xl font-bold tabular-nums text-zinc-900 mt-0.5">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <div className="text-[11px] text-slate-500">待发排期 (QUEUED)</div>
+                <div className="text-xl font-bold tabular-nums text-slate-900 mt-0.5">
                   {overview?.queue_stats.queued || 0}
                 </div>
               </div>
@@ -898,7 +900,7 @@ function OutreachCenterInner() {
             {/* Subdomain Sending Account Daily Quota Bars */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-zinc-700">
+                <span className="font-medium text-slate-700">
                   副域名发件箱今日额度（{overview?.sending_accounts.length || 0} 个）
                 </span>
                 <Link href="/settings" className="text-[11px] text-sky-700 hover:underline">
@@ -906,7 +908,7 @@ function OutreachCenterInner() {
                 </Link>
               </div>
               {!overview || overview.sending_accounts.length === 0 ? (
-                <div className="rounded-md border border-dashed border-zinc-200 px-3 py-2.5 text-xs text-zinc-500">
+                <div className="rounded-md border border-dashed border-slate-200 px-3 py-2.5 text-xs text-slate-500">
                   暂未配置 SMTP 发件箱；DEMO 模式下可正常查看演练队列，切至 LIVE 真实发送前请在「集成与设置」添加发件箱。
                 </div>
               ) : (
@@ -919,12 +921,12 @@ function OutreachCenterInner() {
                     return (
                       <div
                         key={acct.id}
-                        className="rounded-lg border border-zinc-200 p-3 space-y-1.5 text-xs"
+                        className="rounded-lg border border-slate-200 p-3 space-y-1.5 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="truncate">
-                            <span className="font-semibold text-zinc-900">{acct.label}</span>
-                            <span className="text-[11px] text-zinc-500 ml-1.5 font-mono">
+                            <span className="font-semibold text-slate-900">{acct.label}</span>
+                            <span className="text-[11px] text-slate-500 ml-1.5 font-mono">
                               {acct.email}
                             </span>
                           </div>
@@ -954,7 +956,7 @@ function OutreachCenterInner() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 rounded-full bg-zinc-100 overflow-hidden">
+                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
                                 pct >= 90 ? "bg-amber-500" : "bg-emerald-500"
@@ -962,7 +964,7 @@ function OutreachCenterInner() {
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <span className="text-[11px] font-semibold tabular-nums text-zinc-700">
+                          <span className="text-[11px] font-semibold tabular-nums text-slate-700">
                             {acct.sent_today}/{acct.daily_limit}
                           </span>
                         </div>
@@ -979,7 +981,7 @@ function OutreachCenterInner() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ClipboardList className="h-4 w-4 text-emerald-700" />
-                <h2 className="text-xs font-semibold text-zinc-900">
+                <h2 className="text-xs font-semibold text-slate-900">
                   Typebot 高意向需求调研回收（{overview?.high_intent_surveys.length || 0} 位已填写采购需求）
                 </h2>
               </div>
@@ -987,7 +989,7 @@ function OutreachCenterInner() {
             </div>
 
             {!overview || overview.high_intent_surveys.length === 0 ? (
-              <div className="rounded-md border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-500">
+              <div className="rounded-md border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
                 暂无已回收的需求调研问卷。在 Tab 1 审核发送开发信时勾选「附带 Typebot 采购需求调研链接」，客户填写后将自动置顶高亮于此。
               </div>
             ) : (
@@ -999,11 +1001,11 @@ function OutreachCenterInner() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                        <div className="font-semibold text-slate-900 flex items-center gap-1.5">
                           <span>{s.company_name}</span>
                           {s.icp_score !== null && <Badge variant="success">{s.icp_score} 分</Badge>}
                         </div>
-                        <div className="text-[11px] text-zinc-500">
+                        <div className="text-[11px] text-slate-500">
                           {[s.city, s.country].filter(Boolean).join(", ")} · {s.primary_email || "-"}
                         </div>
                       </div>
@@ -1017,23 +1019,23 @@ function OutreachCenterInner() {
                       </Button>
                     </div>
                     <div className="grid grid-cols-2 gap-2 pt-1">
-                      <div className="rounded bg-white border border-zinc-200 px-2.5 py-1.5">
-                        <div className="text-[10px] text-zinc-400">预计采购量</div>
-                        <div className="font-semibold text-zinc-900 mt-0.5">
+                      <div className="rounded bg-white border border-slate-200 px-2.5 py-1.5">
+                        <div className="text-[10px] text-slate-400">预计采购量</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">
                           {s.purchase_volume || "未填写"}
                         </div>
                       </div>
-                      <div className="rounded bg-white border border-zinc-200 px-2.5 py-1.5">
-                        <div className="text-[10px] text-zinc-400">目标预算</div>
+                      <div className="rounded bg-white border border-slate-200 px-2.5 py-1.5">
+                        <div className="text-[10px] text-slate-400">目标预算</div>
                         <div className="font-semibold text-emerald-700 mt-0.5">
                           {s.budget_range || "未填写"}
                         </div>
                       </div>
                     </div>
                     {s.pain_points && (
-                      <div className="rounded bg-white border border-zinc-200 px-2.5 py-1.5">
-                        <div className="text-[10px] text-zinc-400">核心痛点 / 采购诉求</div>
-                        <div className="text-zinc-800 mt-0.5">{s.pain_points}</div>
+                      <div className="rounded bg-white border border-slate-200 px-2.5 py-1.5">
+                        <div className="text-[10px] text-slate-400">核心痛点 / 采购诉求</div>
+                        <div className="text-slate-800 mt-0.5">{s.pain_points}</div>
                       </div>
                     )}
                   </div>
@@ -1044,19 +1046,19 @@ function OutreachCenterInner() {
 
           {/* Active Email Queue Table */}
           <Card className="overflow-hidden">
-            <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50/60 text-xs font-semibold text-zinc-900">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/60 text-xs font-semibold text-slate-900">
               排期与发送明细（最近 {overview?.recent_email_logs.length || 0} 条）
             </div>
             {!overview || overview.recent_email_logs.length === 0 ? (
-              <div className="p-8 text-center text-xs text-zinc-400">
-                <Mail className="h-6 w-6 text-zinc-300 mx-auto mb-1.5" />
+              <div className="p-8 text-center text-xs text-slate-400">
+                <Mail className="h-6 w-6 text-blue-100 mx-auto mb-1.5" />
                 发信队列为空，请在 Tab 1 审核并批准开发信入队。
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-zinc-200 bg-zinc-50/40 text-[11px] text-zinc-500">
+                    <tr className="border-b border-slate-200 bg-slate-50/40 text-[11px] text-slate-500">
                       <th className="py-2.5 px-4">企业 / 收件人</th>
                       <th className="py-2.5 px-3">步骤</th>
                       <th className="py-2.5 px-3">邮件主题</th>
@@ -1064,17 +1066,17 @@ function OutreachCenterInner() {
                       <th className="py-2.5 px-4">排期 / 发送时间</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100 text-xs">
+                  <tbody className="divide-y divide-slate-100 text-xs">
                     {overview.recent_email_logs.map((lg) => (
-                      <tr key={lg.id} className="hover:bg-zinc-50">
+                      <tr key={lg.id} className="hover:bg-slate-50">
                         <td className="py-2.5 px-4">
-                          <div className="font-medium text-zinc-900">{lg.company_name || "-"}</div>
-                          <div className="text-[10px] font-mono text-zinc-500">{lg.recipient_email}</div>
+                          <div className="font-medium text-slate-900">{lg.company_name || "-"}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{lg.recipient_email}</div>
                         </td>
                         <td className="py-2.5 px-3">
                           <Badge variant="neutral">Step {lg.step_number}</Badge>
                         </td>
-                        <td className="py-2.5 px-3 text-zinc-900 max-w-md truncate">{lg.subject}</td>
+                        <td className="py-2.5 px-3 text-slate-900 max-w-md truncate">{lg.subject}</td>
                         <td className="py-2.5 px-3">
                           <Badge
                             variant={
@@ -1088,14 +1090,14 @@ function OutreachCenterInner() {
                             {lg.status === "SIMULATED" ? "模拟完成" : lg.status === "UNKNOWN" ? "待核实" : lg.status}
                           </Badge>
                           {lg.status === "UNKNOWN" && <div className="max-w-52 break-all font-mono text-[10px]">{lg.message_id}</div>}
-                          {lg.status === "QUEUED" && <button className="ml-2 text-rose-700 underline" onClick={async()=>{
+                          {lg.status === "QUEUED" && <Press className="ml-2 text-rose-700 underline" onClick={async()=>{
                             if(!window.confirm("仅撤回此封排期邮件，其他跟进邮件保留。")) return;
                             try { await api.revokeEmail(lg.id); }
                             catch { setNotice({type:"error",text:"状态已改变，无法撤回，请核对发送记录。"}); }
                             await loadOverview();
-                          }}>撤回</button>}
+                          }}>撤回</Press>}
                         </td>
-                        <td className="py-2.5 px-4 text-[11px] text-zinc-500">
+                        <td className="py-2.5 px-4 text-[11px] text-slate-500">
                           {new Date(lg.sent_at || lg.simulated_at || lg.scheduled_at).toLocaleString()}
                         </td>
                       </tr>
@@ -1109,7 +1111,7 @@ function OutreachCenterInner() {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 3: AI 回复审核收件箱 (Smart Replies + V3.0 RAG Citations)         */}
+      {/* TAB 3: 回复审核 (Smart Replies + V3.0 RAG Citations)         */}
       {/* =================================================================== */}
       {tab === "replies" && (
         <div className="space-y-3">
@@ -1124,26 +1126,26 @@ function OutreachCenterInner() {
                   { id: "UNSUBSCRIBE", label: "退订已拦截 UNSUBSCRIBE" },
                 ] as const
               ).map((cat) => (
-                <button
+                <Press
                   key={cat.id}
                   type="button"
-                  onClick={() => setReplyCategoryFilter(cat.id)}
+                  indicator="reply-cat" selected={replyCategoryFilter===cat.id} onClick={() => setReplyCategoryFilter(cat.id)}
                   className={`px-2.5 py-1 rounded-md border text-xs transition-colors ${
                     replyCategoryFilter === cat.id
-                      ? "bg-zinc-900 text-white border-zinc-900 font-medium"
-                      : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                      ? "bg-blue-500 text-white border-blue-500 font-medium"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   {cat.label}
-                </button>
+                </Press>
               ))}
             </div>
-            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={onlyPendingDrafts}
                 onChange={(e) => setOnlyPendingDrafts(e.target.checked)}
-                className="rounded border-zinc-300"
+                className="rounded border-slate-300"
               />
               <span>仅看待审核草稿（{pendingRepliesCount}）</span>
             </label>
@@ -1151,9 +1153,9 @@ function OutreachCenterInner() {
 
           {filteredReplies.length === 0 ? (
             <Card className="p-10 text-center space-y-2">
-              <Inbox className="h-8 w-8 text-zinc-300 mx-auto" />
-              <div className="text-sm font-medium text-zinc-700">当前筛选下暂无客户回信</div>
-              <p className="text-xs text-zinc-500">
+              <Inbox className="h-8 w-8 text-blue-100 mx-auto" />
+              <div className="text-sm font-medium text-slate-700">当前筛选下暂无客户回信</div>
+              <p className="text-xs text-slate-500">
                 IMAP 监听到客户回信后，AI 会自动归类（INTERESTED / OBJECTION / OOO / UNSUBSCRIBE）并结合产品知识库起草带 RAG 报价依据的回复供人工确认。
               </p>
             </Card>
@@ -1165,7 +1167,7 @@ function OutreachCenterInner() {
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-semibold text-zinc-900">
+                        <span className="text-xs font-semibold text-slate-900">
                           {reply.lead_summary?.company_name || reply.sender_email}
                         </span>
                         <Badge
@@ -1189,7 +1191,7 @@ function OutreachCenterInner() {
                             : reply.draft_status === "SIMULATED" ? "模拟完成" : reply.draft_status === "UNKNOWN" ? "待核实" : reply.draft_status}
                         </Badge>
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-slate-500 mt-0.5">
                         {reply.sender_email} · {reply.subject}
                         {reply.ooo_return_date ? ` · 预计返岗：${reply.ooo_return_date}` : ""}
                       </div>
@@ -1203,19 +1205,19 @@ function OutreachCenterInner() {
                       >
                         客户抽屉
                       </Button>
-                      <span className="text-[10px] text-zinc-400">
+                      <span className="text-[10px] text-slate-400">
                         {new Date(reply.received_at).toLocaleString()}
                       </span>
                     </div>
                   </div>
 
                   {reply.ai_summary && (
-                    <div className="text-xs text-zinc-700 bg-zinc-50 border border-zinc-200/70 rounded px-3 py-1.5">
+                    <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/70 rounded px-3 py-1.5">
                       AI 摘要：{reply.ai_summary}
                     </div>
                   )}
 
-                  <div className="rounded-md bg-zinc-50 border border-zinc-200 p-3 text-xs text-zinc-700 whitespace-pre-wrap">
+                  <div className="rounded-md bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 whitespace-pre-wrap">
                     {reply.body_text}
                   </div>
 
@@ -1231,8 +1233,8 @@ function OutreachCenterInner() {
                   )}
 
                   {reply.rag_citations && reply.rag_citations.length > 0 && (
-                    <div className="rounded-md border border-zinc-200 bg-zinc-50/70 p-3 space-y-1.5">
-                      <div className="text-[11px] font-semibold text-zinc-700 flex items-center gap-1.5">
+                    <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
                         <BookOpen className="h-3.5 w-3.5" />
                         RAG 产品知识库引用依据（{reply.rag_citations.length} 条）
                       </div>
@@ -1240,14 +1242,14 @@ function OutreachCenterInner() {
                         {reply.rag_citations.map((cit, i) => (
                           <div
                             key={`${cit.document_id}-${i}`}
-                            className="text-[11px] text-zinc-600 bg-white rounded border border-zinc-200 px-2.5 py-1.5"
+                            className="text-[11px] text-slate-600 bg-white rounded border border-slate-200 px-2.5 py-1.5"
                           >
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-medium text-zinc-900">{cit.filename}</span>
+                              <span className="font-medium text-slate-900">{cit.filename}</span>
                               {cit.sku_code && <Badge variant="info">{cit.sku_code}</Badge>}
                               {cit.is_expired && <Badge variant="danger">已过期报价</Badge>}
                             </div>
-                            <p className="text-zinc-500 mt-0.5">{cit.excerpt}</p>
+                            <p className="text-slate-500 mt-0.5">{cit.excerpt}</p>
                           </div>
                         ))}
                       </div>
@@ -1272,7 +1274,7 @@ function OutreachCenterInner() {
                           />
                         </div>
                       ) : (
-                        <div className="text-xs text-zinc-800 whitespace-pre-wrap bg-white rounded border border-zinc-200 p-2.5">
+                        <div className="text-xs text-slate-800 whitespace-pre-wrap bg-white rounded border border-slate-200 p-2.5">
                           <div className="font-medium mb-1">主题：{reply.draft_subject}</div>
                           {reply.draft_body}
                         </div>
@@ -1321,6 +1323,7 @@ function OutreachCenterInner() {
         </div>
       )}
 
+      </Swap>
       <LeadDetailDrawer
         lead={drawerLead}
         initialTab="research"
@@ -1337,7 +1340,7 @@ function OutreachCenterInner() {
 
 export default function OutreachCenterPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-xs text-zinc-400">加载 AI 营销中心...</div>}>
+    <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">加载 AI 营销中心...</div>}>
       <OutreachCenterInner />
     </Suspense>
   );

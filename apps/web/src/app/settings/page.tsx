@@ -1,5 +1,6 @@
 "use client";
 
+import { Press, Swap } from "@/components/ui/motion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -674,7 +675,7 @@ export default function SettingsPage() {
   }
 
   if (loading || !settings) {
-    return <div className="p-10 text-center text-xs text-zinc-400">加载统一集成与设置中心...</div>;
+    return <div className="p-10 text-center text-xs text-slate-400">加载统一集成与设置中心...</div>;
   }
 
   const normalizedMode =
@@ -687,9 +688,9 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight text-zinc-900">集成与设置中心</h1>
-        <p className="text-xs text-zinc-500 mt-0.5">
+      <div data-enter>
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900">集成与设置中心</h1>
+        <p className="text-xs text-slate-500 mt-0.5">
           零终端管理三级运行模式、大模型、采集源、副域名发件箱 DNS 体检、产品报价库与数据隔离
         </p>
       </div>
@@ -718,11 +719,11 @@ export default function SettingsPage() {
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-zinc-700" />
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-slate-700" />
               三级运行模式与防误发 Pre-flight 自检
             </h2>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               建议新手先从 <strong>DEMO</strong> 体验闭环，再切入{" "}
               <strong>LIVE_DISCOVERY（安全找客户）</strong>，完成发件箱与 DNS 体检后再开启{" "}
               <strong>LIVE_FULL</strong>。
@@ -743,7 +744,7 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Tier 1: DEMO */}
-          <button
+          <Press
             type="button"
             data-testid="mode-btn-DEMO"
             onClick={() => handleRequestModeSwitch("DEMO")}
@@ -751,23 +752,23 @@ export default function SettingsPage() {
             className={`text-left rounded-lg border p-3.5 transition-all ${
               normalizedMode === "DEMO"
                 ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500"
-                : "border-zinc-200 bg-white hover:border-zinc-300"
+                : "border-slate-200 bg-white hover:border-slate-300"
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                 <FlaskConical className="h-4 w-4 text-amber-600" />
                 DEMO 演示模式
               </span>
               {normalizedMode === "DEMO" && <Badge variant="warning">当前生效</Badge>}
             </div>
-            <p className="text-[11px] text-zinc-600 mt-1.5 leading-relaxed">
+            <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
               使用贴合行业的模拟数据，零 API 消耗、不发真实邮件，支持一键清空全部演示数据。
             </p>
-          </button>
+          </Press>
 
           {/* Tier 2: LIVE_DISCOVERY */}
-          <button
+          <Press
             type="button"
             data-testid="mode-btn-LIVE_DISCOVERY"
             onClick={() => handleRequestModeSwitch("LIVE_DISCOVERY")}
@@ -775,11 +776,11 @@ export default function SettingsPage() {
             className={`text-left rounded-lg border p-3.5 transition-all ${
               normalizedMode === "LIVE_DISCOVERY"
                 ? "border-sky-500 bg-sky-50/70 ring-1 ring-sky-500"
-                : "border-zinc-200 bg-white hover:border-zinc-300"
+                : "border-slate-200 bg-white hover:border-slate-300"
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                 <ShieldHalf className="h-4 w-4 text-sky-600" />
                 LIVE_DISCOVERY · 安全找客户
               </span>
@@ -789,13 +790,13 @@ export default function SettingsPage() {
                 <Badge variant="neutral">推荐新手</Badge>
               )}
             </div>
-            <p className="text-[11px] text-zinc-600 mt-1.5 leading-relaxed">
+            <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
               真实采集与 LLM 研究生成开发方案，但<strong>全局锁定自动发信</strong>（仅支持人工复制），杜绝误发风险。
             </p>
-          </button>
+          </Press>
 
           {/* Tier 3: LIVE_FULL */}
-          <button
+          <Press
             type="button"
             data-testid="mode-btn-LIVE_FULL"
             onClick={() => handleRequestModeSwitch("LIVE_FULL")}
@@ -803,20 +804,20 @@ export default function SettingsPage() {
             className={`text-left rounded-lg border p-3.5 transition-all ${
               normalizedMode === "LIVE_FULL"
                 ? "border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600"
-                : "border-zinc-200 bg-white hover:border-zinc-300"
+                : "border-slate-200 bg-white hover:border-slate-300"
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                 <Radio className="h-4 w-4 text-emerald-600" />
                 LIVE_FULL · 完整真实运行
               </span>
               {normalizedMode === "LIVE_FULL" && <Badge variant="success">当前生效</Badge>}
             </div>
-            <p className="text-[11px] text-zinc-600 mt-1.5 leading-relaxed">
+            <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
               真实找客户 + 副域名发件箱轮询触达。切换前强制校验 LLM、采集源、验邮与发件箱全部绿灯。
             </p>
-          </button>
+          </Press>
         </div>
 
         {/* Pre-flight Intercept Warning Banner */}
@@ -886,10 +887,10 @@ export default function SettingsPage() {
             return (
               <div
                 key={item.key}
-                className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2.5 text-xs space-y-1"
+                className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-medium text-zinc-900">{item.label}</span>
+                  <span className="font-medium text-slate-900">{item.label}</span>
                   {c ? (
                     c.ok ? (
                       <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
@@ -906,7 +907,7 @@ export default function SettingsPage() {
                     <Badge variant="warning">未就绪</Badge>
                   )}
                 </div>
-                <div className="text-[11px] text-zinc-500 truncate">
+                <div className="text-[11px] text-slate-500 truncate">
                   {c ? c.message : item.subtitle}
                 </div>
               </div>
@@ -919,40 +920,41 @@ export default function SettingsPage() {
       <div
         role="tablist"
         aria-label="集成与设置分区"
-        className="flex items-center gap-1.5 overflow-x-auto border-b border-zinc-200 pb-2"
+        className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 pb-2"
       >
         {SETTINGS_TABS.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
           return (
-            <button
+            <Press
               key={t.id}
               type="button"
               role="tab"
               aria-selected={active}
               data-testid={`settings-tab-${t.id}`}
-              onClick={() => setActiveTab(t.id)}
+              indicator="settings-tab" selected={active} onClick={() => setActiveTab(t.id)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
                 active
-                  ? "bg-zinc-900 text-white shadow-sm"
-                  : "bg-white text-zinc-600 border border-zinc-200 hover:bg-zinc-100 hover:text-zinc-900"
+                  ? "bg-blue-500 text-white shadow-sm"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{t.label}</span>
-            </button>
+            </Press>
           );
         })}
       </div>
 
       {/* TAB 1: 大模型配置 */}
+      <Swap id={activeTab}>
       {activeTab === "llm" && (
         <form onSubmit={handleSaveLlm} className="space-y-4">
           <Card className="p-5 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">大模型配置（一键预设 + 加密存储）</h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <h2 className="text-sm font-semibold text-slate-900">大模型配置（一键预设 + 加密存储）</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
                   点击下方预设卡片即可自动填入标准 Base URL 与推荐模型，仅需粘贴 API Key 并保存。
                 </p>
               </div>
@@ -981,7 +983,7 @@ export default function SettingsPage() {
                 const preset = LLM_PRESETS[key];
                 const selected = llmProvider === key;
                 return (
-                  <button
+                  <Press
                     key={key}
                     type="button"
                     data-testid={`llm-preset-${key}`}
@@ -992,26 +994,26 @@ export default function SettingsPage() {
                     }}
                     className={`text-left rounded-lg border p-3.5 transition-all ${
                       selected
-                        ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900"
-                        : "border-zinc-200 hover:border-zinc-300 bg-white"
+                        ? "border-blue-500 bg-slate-50 ring-1 ring-blue-500"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-zinc-900">{preset.title}</span>
+                      <span className="text-xs font-semibold text-slate-900">{preset.title}</span>
                       {preset.badge && <Badge variant="info">{preset.badge}</Badge>}
                     </div>
-                    <p className="text-[11px] text-zinc-500 mt-1">{preset.subtitle}</p>
-                    <div className="mt-2 text-[10px] font-mono text-zinc-400 truncate">
+                    <p className="text-[11px] text-slate-500 mt-1">{preset.subtitle}</p>
+                    <div className="mt-2 text-[10px] font-mono text-slate-400 truncate">
                       {preset.model} · {preset.baseUrl}
                     </div>
-                  </button>
+                  </Press>
                 );
               })}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
               <div>
-                <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   API Base URL
                 </label>
                 <Input
@@ -1022,7 +1024,7 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   模型名称（Model）
                 </label>
                 <Input
@@ -1034,19 +1036,19 @@ export default function SettingsPage() {
               </div>
               <div className="md:col-span-2">
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-medium text-zinc-600">
+                  <label className="text-[11px] font-medium text-slate-600">
                     LLM API Key（加密落库，回显自动脱敏）
                   </label>
                   {settings.llm_is_configured ? (
                     <span className="text-[11px] text-emerald-700 font-mono flex items-center gap-2">
                       已配置：{settings.llm_api_key_masked}
-                      <button
+                      <Press
                         type="button"
                         onClick={() => handleClearKey("llm")}
                         className="text-red-500 hover:underline font-sans"
                       >
                         清除
-                      </button>
+                      </Press>
                     </span>
                   ) : (
                     <span className="text-[11px] text-amber-600">未配置</span>
@@ -1093,8 +1095,8 @@ export default function SettingsPage() {
             <Card className="p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-zinc-700" />
-                  <h2 className="text-sm font-semibold text-zinc-900">Google Maps 商家采集通道</h2>
+                  <Globe className="h-4 w-4 text-slate-700" />
+                  <h2 className="text-sm font-semibold text-slate-900">Google Maps 商家采集通道</h2>
                 </div>
                 <Button
                   type="button"
@@ -1111,7 +1113,7 @@ export default function SettingsPage() {
 
               <div className="space-y-2.5 text-xs">
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     采集引擎选择
                   </label>
                   <select
@@ -1119,7 +1121,7 @@ export default function SettingsPage() {
                     onChange={(e) =>
                       setDiscoveryProvider(e.target.value as SystemSettings["discovery_provider"])
                     }
-                    className="h-9 w-full rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900"
+                    className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-900"
                   >
                     <option value="serper_places">Serper Places API（推荐，极速稳定、按次低价）</option>
                     <option value="google_places">Google Places API（官方 Places Text Search）</option>
@@ -1130,19 +1132,19 @@ export default function SettingsPage() {
                 {discoveryProvider !== "gosom" ? (
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-medium text-zinc-600">
+                      <label className="text-[11px] font-medium text-slate-600">
                         {discoveryProvider === "serper_places" ? "Serper API Key" : "Google Places API Key"}
                       </label>
                       {settings.discovery_is_configured ? (
                         <span className="text-[11px] text-emerald-700 font-mono flex items-center gap-2">
                           已配置：{settings.discovery_api_key_masked}
-                          <button
+                          <Press
                             type="button"
                             onClick={() => handleClearKey("discovery")}
                             className="text-red-500 hover:underline font-sans"
                           >
                             清除
-                          </button>
+                          </Press>
                         </span>
                       ) : (
                         <span className="text-[11px] text-amber-600">未配置</span>
@@ -1160,7 +1162,7 @@ export default function SettingsPage() {
                     />
                   </div>
                 ) : (
-                  <div className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-[11px] text-zinc-600">
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
                     使用本地 Gosom 二进制或 Docker Sidecar（无需商业 Key）。点击右上角「测试连接」检测本机 Gosom 可用状态。
                   </div>
                 )}
@@ -1183,8 +1185,8 @@ export default function SettingsPage() {
             <Card className="p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <KeyRound className="h-4 w-4 text-zinc-700" />
-                  <h2 className="text-sm font-semibold text-zinc-900">
+                  <KeyRound className="h-4 w-4 text-slate-700" />
+                  <h2 className="text-sm font-semibold text-slate-900">
                     Web Directory 搜索 Key（黄页 / 协会 / 展会）
                   </h2>
                 </div>
@@ -1200,25 +1202,25 @@ export default function SettingsPage() {
                   测试连接
                 </Button>
               </div>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-slate-500">
                 用于驱动 LIVE 模式下的商业黄页、行业协会与海外展会参展商名录发现（若左侧已配置 Serper Places Key，将自动复用，也可在此单独填写）。
               </p>
 
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-medium text-zinc-600">
+                  <label className="text-[11px] font-medium text-slate-600">
                     Serper Web Search API Key
                   </label>
                   {settings.web_search_configured ? (
                     <span className="text-[11px] text-emerald-700 font-mono flex items-center gap-2">
                       已配置：{settings.web_search_api_key_masked}
-                      <button
+                      <Press
                         type="button"
                         onClick={() => handleClearKey("web_search")}
                         className="text-red-500 hover:underline font-sans"
                       >
                         清除独立 Key
-                      </button>
+                      </Press>
                     </span>
                   ) : (
                     <span className="text-[11px] text-amber-600">未配置</span>
@@ -1249,10 +1251,10 @@ export default function SettingsPage() {
           <Card className="p-5 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">
+                <h2 className="text-sm font-semibold text-slate-900">
                   BYOK 决策人补全源与月预算上限
                 </h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   仅对高匹配度客户按优先级瀑布流查找采购/负责人个人邮箱，90 天域名缓存防重复扣费。
                 </p>
               </div>
@@ -1264,7 +1266,7 @@ export default function SettingsPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   每日补全预算上限（USD）
                 </label>
                 <Input
@@ -1276,7 +1278,7 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   每月补全预算上限（USD）
                 </label>
                 <Input
@@ -1294,10 +1296,10 @@ export default function SettingsPage() {
                 {enrichmentProviders.map((prov) => (
                   <div
                     key={prov.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2.5 text-xs"
+                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs"
                   >
                     <div className="min-w-0 pr-2">
-                      <div className="font-medium text-zinc-900 flex items-center gap-1.5">
+                      <div className="font-medium text-slate-900 flex items-center gap-1.5">
                         <span>
                           #{prov.priority} {prov.display_name}
                         </span>
@@ -1307,7 +1309,7 @@ export default function SettingsPage() {
                             : `$${prov.cost_per_lookup_usd}/次`}
                         </Badge>
                       </div>
-                      <div className="text-[10px] text-zinc-500 mt-0.5">
+                      <div className="text-[10px] text-slate-500 mt-0.5">
                         {prov.has_api_key
                           ? `环境变量 ${prov.api_key_env_var} 已就绪`
                           : prov.billing_mode === "FREE"
@@ -1338,11 +1340,11 @@ export default function SettingsPage() {
           <Card className="p-5 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-zinc-700" />
+                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-slate-700" />
                   副域名发件箱管理（SMTP / IMAP 轮询与熔断监控）
                 </h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   建议使用独立副域名发信并设置每日限额（如 40 封/天），连续报错 3 次自动熔断保护域名信誉。
                 </p>
               </div>
@@ -1360,7 +1362,7 @@ export default function SettingsPage() {
             {showAddAccount && (
               <form
                 onSubmit={handleAddSendingAccount}
-                className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-4 space-y-3 text-xs"
+                className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3 text-xs"
               >
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   <Input
@@ -1429,7 +1431,7 @@ export default function SettingsPage() {
             )}
 
             {accounts.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-zinc-200 p-5 text-center text-xs text-zinc-500">
+              <div className="rounded-lg border border-dashed border-slate-200 p-5 text-center text-xs text-slate-500">
                 尚未添加任何发件箱。可先在「开发信人工审核台」使用一键复制手动发信，准备自动化发信时再在此添加副域名邮箱。
               </div>
             ) : (
@@ -1440,11 +1442,11 @@ export default function SettingsPage() {
                   return (
                     <div
                       key={a.id}
-                      className="rounded-lg border border-zinc-200 p-3.5 space-y-2 text-xs"
+                      className="rounded-lg border border-slate-200 p-3.5 space-y-2 text-xs"
                     >
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <div>
-                          <div className="font-semibold text-zinc-900 flex items-center gap-2">
+                          <div className="font-semibold text-slate-900 flex items-center gap-2">
                             <span>{a.label}</span>
                             <Badge
                               variant={
@@ -1458,7 +1460,7 @@ export default function SettingsPage() {
                               {a.health_status}
                             </Badge>
                           </div>
-                          <div className="text-[11px] text-zinc-500 mt-0.5">
+                          <div className="text-[11px] text-slate-500 mt-0.5">
                             {a.email} · SMTP {a.smtp_host}:{a.smtp_port} · 今日额度{" "}
                             <strong>
                               {a.sent_today}/{a.daily_limit}
@@ -1504,7 +1506,7 @@ export default function SettingsPage() {
                             onClick={() => handleDeleteSendingAccount(a.id)}
                             title="删除发件箱"
                           >
-                            <Trash2 className="h-3.5 w-3.5 text-zinc-400 hover:text-red-600" />
+                            <Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-red-600" />
                           </Button>
                         </div>
                       </div>
@@ -1543,11 +1545,11 @@ export default function SettingsPage() {
           {/* DNS Online Health Check (MX / SPF / DMARC) */}
           <Card className="p-5 space-y-3.5">
             <div>
-              <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-slate-700" />
                 发件域名 DNS 在线体检（MX / SPF / DMARC）
               </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 后端实时执行真实 DNS 解析查询，绿灯/黄灯/红灯直观判断你的副域名是否已配齐防进垃圾箱记录。
               </p>
             </div>
@@ -1573,14 +1575,14 @@ export default function SettingsPage() {
 
             {dnsResult && (
               <div data-testid="dns-health-result" className="space-y-3 pt-1">
-                <div className="flex items-center justify-between flex-wrap gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center justify-between flex-wrap gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-semibold text-zinc-900">
+                    <span className="font-mono font-semibold text-slate-900">
                       {dnsResult.domain}
                     </span>
                     {dnsStatusBadge(dnsResult.overall_status)}
                   </div>
-                  <span className="text-[11px] text-zinc-600">
+                  <span className="text-[11px] text-slate-600">
                     {dnsResult.overall_message}（耗时 {dnsResult.latency_ms}ms）
                   </span>
                 </div>
@@ -1597,15 +1599,15 @@ export default function SettingsPage() {
                     return (
                       <div
                         key={key}
-                        className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5"
+                        className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-medium text-zinc-900">{title}</span>
+                          <span className="font-medium text-slate-900">{title}</span>
                           {dnsStatusBadge(rec.status)}
                         </div>
-                        <p className="text-[11px] text-zinc-600 leading-relaxed">{rec.summary}</p>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">{rec.summary}</p>
                         {rec.records.length > 0 && (
-                          <div className="rounded bg-zinc-50 border border-zinc-100 p-1.5 font-mono text-[10px] text-zinc-500 break-all max-h-20 overflow-y-auto">
+                          <div className="rounded bg-slate-50 border border-slate-100 p-1.5 font-mono text-[10px] text-slate-500 break-all max-h-20 overflow-y-auto">
                             {rec.records.join("\n")}
                           </div>
                         )}
@@ -1622,10 +1624,10 @@ export default function SettingsPage() {
             <Card className="p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-semibold text-zinc-900">
+                  <h2 className="text-sm font-semibold text-slate-900">
                     Typebot 需求调研链接与 Webhook 接收配置
                   </h2>
-                  <p className="text-xs text-zinc-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     在开发信中附带调研问卷链接，客户提交后自动回流至「AI 营销中心 → 发信进度与需求调研」。
                   </p>
                 </div>
@@ -1637,7 +1639,7 @@ export default function SettingsPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     Typebot 调研问卷 URL
                   </label>
                   <Input
@@ -1647,11 +1649,11 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     Webhook 接收地址（配置到 Typebot HTTP Request 节点）
                   </label>
                   <div className="flex items-center gap-1.5">
-                    <Input value={webhookFullUrl} readOnly className="bg-zinc-50 font-mono text-[11px]" />
+                    <Input value={webhookFullUrl} readOnly className="bg-slate-50 font-mono text-[11px]" />
                     <Button
                       type="button"
                       size="sm"
@@ -1668,10 +1670,10 @@ export default function SettingsPage() {
                 </div>
                 <div className="md:col-span-2">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-medium text-zinc-600">
+                    <label className="text-[11px] font-medium text-slate-600">
                       Webhook 验证密钥（Header: <code>X-Typebot-Secret</code>）
                     </label>
-                    <span className="text-[11px] text-zinc-500 font-mono">
+                    <span className="text-[11px] text-slate-500 font-mono">
                       {settings.webhook_secret_configured
                         ? `当前掩码：${settings.webhook_secret_masked}`
                         : "使用环境变量默认密钥"}
@@ -1697,10 +1699,10 @@ export default function SettingsPage() {
             <Card className="p-5 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-zinc-900">
+                  <h2 className="text-sm font-semibold text-slate-900">
                     公司介绍、主营产品与 ICP 采购匹配规则
                   </h2>
-                  <p className="text-xs text-zinc-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     设置默认业务模板与 0–100 匹配度门槛，首页找客户与 AI 研究报告将自动引用。
                   </p>
                 </div>
@@ -1712,7 +1714,7 @@ export default function SettingsPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     默认目标市场（首页自动预填）
                   </label>
                   <Input
@@ -1722,7 +1724,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     默认目标客户 / 行业（首页自动预填）
                   </label>
                   <Input
@@ -1732,7 +1734,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     默认公司介绍（工厂资质 / 产能 / 认证优势）
                   </label>
                   <Textarea
@@ -1743,7 +1745,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     我的主营产品与核心卖点
                   </label>
                   <Textarea
@@ -1756,7 +1758,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     目标客户画像关键词
                   </label>
                   <Input
@@ -1765,7 +1767,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     自动排除关键词（逗号分隔）
                   </label>
                   <Input
@@ -1773,9 +1775,9 @@ export default function SettingsPage() {
                     onChange={(e) => setIcpDisqualify(e.target.value)}
                   />
                 </div>
-                <div className="md:col-span-2 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
+                <div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[11px] font-medium text-zinc-700">
+                    <label className="text-[11px] font-medium text-slate-700">
                       ICP 采购匹配度合格门槛（低于此分数自动标为 LOW_FIT 节省发信额度）
                     </label>
                     <Badge variant="info">{icpMinScore} 分</Badge>
@@ -1787,11 +1789,11 @@ export default function SettingsPage() {
                     step={5}
                     value={icpMinScore}
                     onChange={(e) => setIcpMinScore(Number(e.target.value))}
-                    className="w-full accent-zinc-900"
+                    className="w-full accent-slate-900"
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     FAQ 常见问答（MOQ / 打样周期 / 贸易条款 / 质保）
                   </label>
                   <Textarea
@@ -1809,11 +1811,11 @@ export default function SettingsPage() {
           <Card className="p-5 space-y-4" id="knowledge">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-zinc-700" />
+                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-slate-700" />
                   产品目录（PDF）与阶梯报价表（Excel）知识库
                 </h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   直接在此上传产品手册或阶梯价 Excel，AI 生成开发方案与回复报价时自动精准引用 SKU 与有效期。
                 </p>
               </div>
@@ -1839,7 +1841,7 @@ export default function SettingsPage() {
             </div>
 
             {knowledgeDocs.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-400">
+              <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
                 暂无已上传的产品目录或阶梯价文档。
               </div>
             ) : (
@@ -1847,11 +1849,11 @@ export default function SettingsPage() {
                 {knowledgeDocs.map((doc) => (
                   <div
                     key={doc.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-xs"
+                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
                   >
                     <div className="min-w-0 pr-2">
-                      <div className="font-medium text-zinc-900 truncate">{doc.title}</div>
-                      <div className="text-[11px] text-zinc-500">
+                      <div className="font-medium text-slate-900 truncate">{doc.title}</div>
+                      <div className="text-[11px] text-slate-500">
                         {doc.filename} · {doc.sku_count} SKU · {doc.chunk_count} 切片 · {doc.incoterm_default}
                       </div>
                     </div>
@@ -1863,14 +1865,14 @@ export default function SettingsPage() {
                           {doc.status}
                         </Badge>
                       )}
-                      <button
+                      <Press
                         type="button"
                         onClick={() => handleDeleteKnowledgeDoc(doc.id, doc.title)}
-                        className="p-1 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50"
+                        className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
                         title="删除文档"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </Press>
                     </div>
                   </div>
                 ))}
@@ -1878,13 +1880,13 @@ export default function SettingsPage() {
             )}
 
             {knowledgeSkus.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-zinc-200">
-                <div className="text-xs font-medium text-zinc-800">
+              <div className="space-y-2 pt-2 border-t border-slate-200">
+                <div className="text-xs font-medium text-slate-800">
                   已解析 SKU 阶梯价预览（前 {Math.min(knowledgeSkus.length, 8)} 条）
                 </div>
-                <div className="overflow-x-auto rounded-lg border border-zinc-200">
+                <div className="overflow-x-auto rounded-lg border border-slate-200">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-zinc-50 text-[11px] text-zinc-500 border-b border-zinc-200">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
                       <tr>
                         <th className="px-3 py-2">SKU</th>
                         <th className="px-3 py-2">产品名称</th>
@@ -1893,11 +1895,11 @@ export default function SettingsPage() {
                         <th className="px-3 py-2">条款</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-slate-100">
                       {knowledgeSkus.slice(0, 8).map((sku) => (
                         <tr key={sku.id}>
                           <td className="px-3 py-2 font-mono text-[11px]">{sku.sku_code}</td>
-                          <td className="px-3 py-2 text-zinc-900">{sku.product_name}</td>
+                          <td className="px-3 py-2 text-slate-900">{sku.product_name}</td>
                           <td className="px-3 py-2">{sku.moq}</td>
                           <td className="px-3 py-2 font-medium">
                             {sku.currency} {sku.unit_price}
@@ -1920,7 +1922,7 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card className="p-5 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-zinc-600 flex items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
                   <Database className="h-4 w-4 text-emerald-600" />
                   真实业务数据（永久保护）
                 </span>
@@ -1928,16 +1930,16 @@ export default function SettingsPage() {
               </div>
               <div className="flex items-baseline gap-6 pt-1">
                 <div>
-                  <div className="text-2xl font-semibold text-zinc-900" data-testid="live-leads-count">
+                  <div className="text-2xl font-semibold text-slate-900" data-testid="live-leads-count">
                     {settings.live_leads_count ?? 0}
                   </div>
-                  <div className="text-[11px] text-zinc-500">真实企业客户</div>
+                  <div className="text-[11px] text-slate-500">真实企业客户</div>
                 </div>
                 <div>
-                  <div className="text-2xl font-semibold text-zinc-900">
+                  <div className="text-2xl font-semibold text-slate-900">
                     {settings.live_tasks_count ?? 0}
                   </div>
-                  <div className="text-[11px] text-zinc-500">真实获客任务</div>
+                  <div className="text-[11px] text-slate-500">真实获客任务</div>
                 </div>
               </div>
             </Card>
@@ -1968,10 +1970,10 @@ export default function SettingsPage() {
           </div>
 
           <Card className="p-5 space-y-4">
-            <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b border-zinc-200">
+            <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b border-slate-200">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">一键清理全部演示数据</h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <h2 className="text-sm font-semibold text-slate-900">一键清理全部演示数据</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
                   严格仅删除 <code>is_demo = true</code> 的演示企业、演示任务及关联演示方案，绝不影响任何真实客户与真实发信记录。
                 </p>
               </div>
@@ -1990,8 +1992,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">重新打开首次配置向导</h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <h2 className="text-sm font-semibold text-slate-900">重新打开首次配置向导</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
                   重新呼出 3 步冷启动向导，快速切换体验模式或更新默认主营产品、目标市场与首个获客任务模板。
                 </p>
               </div>
@@ -2008,6 +2010,7 @@ export default function SettingsPage() {
           </Card>
         </div>
       )}
+      </Swap>
     </div>
   );
 }

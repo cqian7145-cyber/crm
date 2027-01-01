@@ -2,37 +2,457 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 0 0% 98.5%;
-    --foreground: 240 10% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --destructive: 0 72.2% 50.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
-    --radius: 0.5rem;
-  }
+:root {
+  --ice: #f8fbff;
+  --paper: #fff;
+  --glass: rgba(255, 255, 255, 0.72);
+  --mist: #eff6ff;
+  --tint: #dbeafe;
+  --ink: #0f172a;
+  --copy: #475569;
+  --hint: #94a3b8;
+  --action: #3b82f6;
+  --hover: #2563eb;
+  --line: #e2e8f0;
+  --hairline: rgba(147, 197, 253, 0.35);
+  --light: 0 8px 30px rgba(59, 130, 246, 0.08);
+  --lift: 0 12px 34px rgba(59, 130, 246, 0.13);
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+  --background: 214 100% 98.6%;
+  --foreground: 215 19% 35%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --primary: 217 91% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 214 100% 97%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 210 40% 96%;
+  --muted-foreground: 215 16% 47%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 214 32% 91%;
+  --input: 214 32% 91%;
+  --ring: 217 91% 60%;
+  --radius: 0.75rem;
+}
 
+@layer base {
   * {
     @apply border-border;
   }
-
   body {
-    @apply bg-background text-foreground antialiased;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background: radial-gradient(
+        ellipse at 78% 0%,
+        rgba(224, 242, 254, 0.35),
+        transparent 58%
+      )
+      var(--ice) fixed;
+    color: var(--copy);
+    min-height: 100dvh;
+    font:
+      14px/1.6 Inter,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      "PingFang SC",
+      "Microsoft YaHei",
+      "Noto Sans CJK SC",
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  strong {
+    color: var(--ink);
+  }
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :where(input, textarea)::placeholder {
+    color: var(--hint);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--action);
+    width: 15px;
+    height: 15px;
+    vertical-align: middle;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  a,
+  button,
+  summary,
+  label {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.53;
+  }
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary {
+    touch-action: manipulation;
+  }
+  ::selection {
+    background: var(--tint);
+    color: var(--ink);
   }
 }
-
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 3px;
+}
+:is(
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]),
+  textarea,
+  select
+) {
+  border-radius: 10px;
+  transition:
+    border-color 0.2s var(--out),
+    box-shadow 0.2s var(--out),
+    background-color 0.2s var(--out);
+  color: var(--ink);
+  caret-color: var(--hover);
+}
+:is(
+    input:not([type="checkbox"], [type="radio"], [type="file"]),
+    select,
+    textarea
+  ):focus {
+  outline: none;
+  border-color: var(--action);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.11);
+}
+:is(input, textarea)::placeholder {
+  color: var(--hint);
+}
+:where(input, select, textarea):disabled {
+  background: var(--mist);
+  opacity: 0.72;
+}
+input:autofill {
+  -webkit-text-fill-color: var(--ink);
+}
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+.press,
+a,
+summary {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: 0.2s;
+  transition-timing-function: var(--out);
+}
+.press[data-kind] {
+  font-size: 13px;
+  border-radius: 10px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.press[data-kind="default"],
+.access-submit,
+.press[data-primary] {
+  background: var(--action);
+  color: white;
+  box-shadow: 0 5px 15px rgba(59, 130, 246, 0.17);
+}
+.press[data-kind="default"]:enabled:hover,
+.access-submit:enabled:hover,
+.press[data-primary]:enabled:hover {
+  background: var(--hover);
+  box-shadow: 0 6px 19px rgba(37, 99, 235, 0.22);
+}
+.press[data-kind="outline"]:enabled:hover {
+  background: var(--mist);
+  color: var(--hover);
+  border-color: #bfdbfe;
+}
+.press[data-kind="lg"],
+.press.text-sm {
+  font-size: 14px;
+}
+.press[data-kind]:focus-visible {
+  box-shadow: 0 0 0 4px var(--tint);
+}
+.press.segment {
+  position: relative;
+  isolation: isolate;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+  border-color: transparent;
+  color: var(--copy);
+  box-shadow: none;
+  border-radius: 9px;
+}
+.press.segment:not([data-selected]):enabled:hover {
+  color: var(--hover);
+  background: var(--mist);
+}
+.press.segment[data-selected] {
+  color: var(--hover);
+  font-weight: 600;
+}
+.selection-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--tint);
+  pointer-events: none;
+}
+.segment[data-selected] > .rounded-full {
+  background: white;
+  color: var(--hover);
+}
+.studio-card,
+.buyer-page section {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: var(--light);
+  min-width: 0;
+  transition:
+    border-color 0.22s var(--out),
+    box-shadow 0.22s var(--out);
+}
+.studio-card:focus-within,
+.buyer-page section:focus-within {
+  border-color: #bfdbfe;
+}
+.route h1,
+.buyer-page h1 {
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.4;
+}
+.route h1 + p,
+.buyer-page h1 + p {
+  font-size: 13px;
+  line-height: 1.65;
+  margin-top: 5px;
+}
+.route h2,
+.sheet h2,
+.buyer-page h2 {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+}
+.route .text-xs,
+.sheet .text-xs {
+  font-size: 13px;
+  line-height: 1.6;
+}
+:is(.sheet, .route) .text-\[10px\] {
+  font-size: 11px;
+  line-height: 1.55;
+}
+:is(.sheet, .route) .text-\[11px\] {
+  font-size: 12px;
+  line-height: 1.55;
+}
+:is(.sheet, .route) .shadow-sm {
+  box-shadow: 0 3px 9px rgba(59, 130, 246, 0.08);
+}
+:is(.route, .sheet) .shadow-md,
+:is(.route, .sheet) .shadow-lg,
+:is(.route, .sheet) .shadow-xl {
+  box-shadow: var(--lift);
+}
+:is(.route, .sheet) .segment {
+  box-shadow: none;
+}
+.route :is(.inline-flex, .flex):has(> .segment) {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bfdbfe transparent;
+}
+[role="tablist"] {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow: var(--light);
+}
+.route [role="tablist"] button {
+  flex-shrink: 0;
+}
+:where(.route, .sheet, .buyer-page) table {
+  font-variant-numeric: tabular-nums;
+}
+:where(.route, .sheet, .buyer-page) th {
+  color: var(--copy);
+  background: var(--ice);
+  white-space: nowrap;
+}
+:where(.route, .sheet, .buyer-page) tbody tr {
+  transition: background-color 0.2s var(--out);
+}
+:where(.route, .sheet, .buyer-page) tbody tr:hover {
+  background: var(--mist);
+}
+:where(.route, .sheet, .buyer-page) :is(td, th) {
+  vertical-align: middle;
+}
+:where(.route, .sheet, .buyer-page) :is(.overflow-x-auto, .overflow-y-auto) {
+  scrollbar-color: #bfdbfe transparent;
+  scrollbar-width: thin;
+}
+.route .grid > *,
+.buyer-page .grid > * {
+  min-width: 0;
+}
+:where(.route, .buyer-page, .sheet) .text-slate-500 {
+  color: #5e7089;
+}
+:where(.route, .buyer-page, .sheet) .text-slate-400 {
+  color: var(--hint);
+}
+:where(.route, .buyer-page, .sheet) a.underline {
+  color: var(--hover);
+  text-underline-offset: 3px;
+}
+:is(.route, .sheet) svg.text-blue-100 {
+  color: #80b4fa;
+}
+.route .press.bg-blue-500.text-white:not(.segment):not([data-kind]) {
+  background: var(--mist);
+  color: var(--hover);
+  box-shadow: inset 3px 0 var(--action);
+}
+.route .press.bg-blue-500:not(.segment):not([data-kind]) .text-blue-100 {
+  color: var(--copy);
+}
+.route tbody tr:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route tbody tr:nth-child(-n + 10) {
+    animation: row-arrive 0.26s var(--out) backwards;
+  }
+  .route tbody tr:nth-child(2) {
+    animation-delay: 0.03s;
+  }
+  .route tbody tr:nth-child(3) {
+    animation-delay: 0.06s;
+  }
+  .route tbody tr:nth-child(4) {
+    animation-delay: 0.09s;
+  }
+  .route tbody tr:nth-child(n + 5):nth-child(-n + 10) {
+    animation-delay: 0.12s;
+  }
+}
+@keyframes row-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.studio-overlay {
+  position: fixed;
+  inset: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  padding: clamp(10px, 3vw, 30px);
+  background: rgba(30, 64, 120, 0.22);
+  backdrop-filter: blur(5px);
+  color: var(--copy);
+}
+.studio-overlay[open] {
+  /* Ignore space-y margins from the section that owns this top-layer dialog. */
+  margin: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.studio-overlay::backdrop {
+  background: transparent;
+}
+.studio-overlay.drawer {
+  padding: 0;
+  justify-content: flex-end;
+}
+.sheet {
+  border: 1px solid var(--hairline);
+  border-radius: 20px;
+  box-shadow: 0 22px 70px rgba(30, 75, 156, 0.17);
+  overscroll-behavior: contain;
+}
+.drawer > .sheet {
+  border-radius: 22px 0 0 22px;
+  overflow: hidden;
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+.sheet :is(.border-b, .border-t) {
+  border-color: var(--line);
+}
+.sheet [class*="bg-slate-50/"] {
+  background: var(--ice);
+}
+.sheet .flex-1.overflow-y-auto {
+  overscroll-behavior: contain;
+}
+.sheet .flex:has(> .segment) {
+  overflow-x: auto;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .drawer > .sheet {
+    border-radius: 0;
+  }
+  .drawer .sheet > .px-5 {
+    padding: 14px;
+  }
+  .route .p-5,
+  .sheet .p-5 {
+    padding: 16px;
+  }
+  .route .flex:has(> input, > select) {
+    flex-wrap: wrap;
+  }
+  .route :is(input:not([type="checkbox"]), select, textarea),
+  .sheet :is(input:not([type="checkbox"]), select, textarea) {
+    font-size: 16px;
+  }
+  .route .flex.flex-wrap > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .route .press[data-kind] {
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

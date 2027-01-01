@@ -1,3 +1,4 @@
+import { Press } from "@/components/ui/motion";
 import { useState } from "react";
 import { Account, Call, Detail, Run } from "./types";
 
@@ -81,7 +82,7 @@ function Graph({ net }: { net: Network }) {
               refY="3"
               orient="auto"
             >
-              <path d="M0 0 L6 3 L0 6Z" fill="#0f766e" />
+              <path d="M0 0 L6 3 L0 6Z" fill="#3b82f6" />
             </marker>
           </defs>
           {net.edges.map((e, i) => (
@@ -97,7 +98,7 @@ function Graph({ net }: { net: Network }) {
                 suppliers.findIndex((v) => v[0] === e.node),
                 suppliers.length,
               )}
-              stroke="#0f766e"
+              stroke="#3b82f6"
               strokeWidth="1.6"
               markerEnd="url(#arrow)"
             >
@@ -120,9 +121,9 @@ function Graph({ net }: { net: Network }) {
                   width="210"
                   height="32"
                   rx="7"
-                  fill={j ? "#f1f5f9" : "#ccfbf1"}
+                  fill={j ? "#f1f5f9" : "#dbeafe"}
                 />
-                <text x="8" y="4" fontSize="12">
+                <text x="8" y="4" fill="#0f172a" fontSize="12">
                   {name.length > 23 ? name.slice(0, 22) + "…" : name}
                 </text>
               </g>
@@ -183,7 +184,7 @@ export function IntelligencePanel({
     <section>
       <h2>企业研究与采购意向</h2>
       {d.crm.map((c) => (
-        <div key={c.id} className="bg-zinc-50 rounded p-3 mb-2">
+        <div key={c.id} className="bg-slate-50 rounded p-3 mb-2">
           <a
             className="underline"
             href={"/discover?task=" + c.task + "&lead=" + c.id}
@@ -199,7 +200,7 @@ export function IntelligencePanel({
         </div>
       ))}
       {admin && d.crm.length > 0 && (
-        <button
+        <Press
           onClick={() =>
             run(async () => {
               await call(path + "/crm", { task: a.task });
@@ -208,7 +209,7 @@ export function IntelligencePanel({
           }
         >
           将匹配、阶段与待办日期写入 CRM 备注
-        </button>
+        </Press>
       )}
       {d.blocked ? (
         <p>已停止跟进，研究与推荐暂停。</p>
@@ -272,7 +273,7 @@ export function IntelligencePanel({
                   已核实主体和资料保存授权。新增一条证据，联系许可仍需单独确认。
                 </label>
                 <div>
-                  <button>保存并切换到新证据</button>
+                  <Press>保存并切换到新证据</Press>
                 </div>
               </form>
             </details>
@@ -305,12 +306,12 @@ export function IntelligencePanel({
                   发送企业摘要至已授权 AI 分析
                 </label>
               )}
-              <button data-primary>生成研究报告</button>
+              <Press data-primary>生成研究报告</Press>
             </form>
           )}
           {report ? (
             <div className="space-y-2 my-3">
-              <div className="p-3 rounded-lg bg-teal-50">
+              <div className="p-3 rounded-lg bg-blue-50">
                 <strong>
                   {report.intent} {report.basis && " · " + report.basis}
                 </strong>
@@ -326,7 +327,7 @@ export function IntelligencePanel({
                 </div>
               ))}
               {report.findings.map((f, i) => (
-                <div key={i} className="border-l-2 border-teal-700 pl-3">
+                <div key={i} className="border-l-2 border-blue-700 pl-3">
                   <strong>{f.dimension}假设</strong>　{f.hypothesis}
                   <p>核实问题　{f.verify}</p>
                   <small>
@@ -359,7 +360,7 @@ export function IntelligencePanel({
               仅近期人工记录可标注近期意向。历史授标和企业名录无法证明当前需求。
             </p>
           )}
-          <button
+          <Press
             onClick={() =>
               run(async () =>
                 setNet(await call<Network>(path + "/network?task=" + a.task)),
@@ -367,7 +368,7 @@ export function IntelligencePanel({
             }
           >
             查看相似买家与采购图谱
-          </button>
+          </Press>
           {net &&
             (net.paused ? (
               <p>当前企业已停止推荐。</p>
@@ -378,7 +379,7 @@ export function IntelligencePanel({
                   <p>没有足够的共同特征，暂不推荐。</p>
                 )}
                 {net.similar.map((n) => (
-                  <button
+                  <Press
                     className="w-full text-left"
                     key={n.id}
                     onClick={() => run(() => visit(n.id, n.task))}
@@ -391,7 +392,7 @@ export function IntelligencePanel({
                         .map(([k, v]) => k + " +" + v)
                         .join(" · ")}
                     </span>
-                  </button>
+                  </Press>
                 ))}
                 <h2>历史采购关系</h2>
                 <Graph net={net} />

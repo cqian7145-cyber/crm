@@ -1,5 +1,6 @@
 "use client";
 
+import { Press } from "@/components/ui/motion";
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -128,14 +129,14 @@ export default function LeadsAssetLibraryPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-900">客户资产库</h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            集中管理全部已入库企业，严格隔离真实与演示数据，支持批量研究与一键生成开发方案
+        <div data-enter>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">客户资产库</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            筛选已入库的企业，批量研究客户或生成开发方案。
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5 text-xs">
+        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-xs">
           {(
             [
               { id: "all", label: "含演示数据" },
@@ -143,18 +144,18 @@ export default function LeadsAssetLibraryPage() {
               { id: "demo", label: "仅演示数据" },
             ] as const
           ).map((opt) => (
-            <button
+            <Press
               key={opt.id}
               type="button"
-              onClick={() => setScope(opt.id)}
+              indicator="lead-scope" selected={scope===opt.id} onClick={() => setScope(opt.id)}
               className={`px-3 py-1.5 rounded text-xs transition-colors ${
                 scope === opt.id
-                  ? "bg-zinc-900 text-white font-medium"
-                  : "text-zinc-600 hover:text-zinc-900"
+                  ? "bg-blue-500 text-white font-medium"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               {opt.label}
-            </button>
+            </Press>
           ))}
         </div>
       </div>
@@ -176,7 +177,7 @@ export default function LeadsAssetLibraryPage() {
             className="md:col-span-2"
           />
           <select
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800"
+            className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
             value={minScore}
             onChange={(e) => setMinScore(e.target.value)}
           >
@@ -187,7 +188,7 @@ export default function LeadsAssetLibraryPage() {
             ))}
           </select>
           <select
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800"
+            className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
             value={emailFilter}
             onChange={(e) => setEmailFilter(e.target.value)}
           >
@@ -204,11 +205,11 @@ export default function LeadsAssetLibraryPage() {
           />
         </div>
 
-        <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-zinc-100">
-          <div className="text-xs text-zinc-500">
-            共 <strong className="text-zinc-900">{leads.length}</strong> 家企业
+        <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-slate-100">
+          <div className="text-xs text-slate-500">
+            共 <strong className="text-slate-900">{leads.length}</strong> 家企业
             {selectedIds.size > 0 && (
-              <span className="ml-2 text-zinc-900 font-medium">· 已勾选 {selectedIds.size} 家</span>
+              <span className="ml-2 text-slate-900 font-medium">· 已勾选 {selectedIds.size} 家</span>
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -249,26 +250,26 @@ export default function LeadsAssetLibraryPage() {
       {/* Asset Table */}
       <Card className="overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-xs text-zinc-400">加载客户资产库中...</div>
+          <div className="p-10 text-center text-xs text-slate-400">加载客户资产库中...</div>
         ) : leads.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <Users className="h-8 w-8 text-zinc-300 mx-auto" />
-            <div className="text-sm font-medium text-zinc-700">当前筛选条件下暂无企业</div>
-            <p className="text-xs text-zinc-500">
+            <Users className="h-8 w-8 text-blue-100 mx-auto" />
+            <div className="text-sm font-medium text-slate-700">当前筛选条件下暂无企业</div>
+            <p className="text-xs text-slate-500">
               可前往「工作台」一键找客户，或切换「含演示数据 / 仅看真实客户」筛选器。
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[760px] text-left border-collapse">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50/50 text-[11px] font-medium text-zinc-500">
+                <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-medium text-slate-500">
                   <th className="py-2.5 pl-4 pr-2 w-8">
                     <input
                       type="checkbox"
                       checked={selectedIds.size === leads.length && leads.length > 0}
                       onChange={toggleSelectAll}
-                      className="rounded border-zinc-300"
+                      className="rounded border-slate-300"
                     />
                   </th>
                   <th className="py-2.5 px-3">企业</th>
@@ -279,34 +280,42 @@ export default function LeadsAssetLibraryPage() {
                   <th className="py-2.5 px-4 text-right">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {leads.map((lead) => {
                   const cs = summarizeLeadContactStatus(lead);
                   const score = lead.icp_score;
                   return (
                     <tr
                       key={lead.id}
+                      tabIndex={0}
+                      aria-label={`查看 ${lead.company_name} 的客户详情`}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.target !== e.currentTarget) return;
+                        // Prevent Enter from also activating the newly focused dialog close button.
+                        e.preventDefault();
+                        if (!e.repeat) e.currentTarget.click();
+                      }}
                       onClick={() => {
                         setDrawerLead(lead);
                         setDrawerTab("research");
                       }}
-                      className="hover:bg-zinc-50/90 cursor-pointer transition-colors"
+                      className="hover:bg-slate-50/90 cursor-pointer transition-colors"
                     >
                       <td className="py-3 pl-4 pr-2" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={selectedIds.has(lead.id)}
                           onChange={() => toggleSelect(lead.id)}
-                          className="rounded border-zinc-300"
+                          className="rounded border-slate-300"
                         />
                       </td>
                       <td className="py-3 px-3">
-                        <div className="font-medium text-zinc-900 flex items-center gap-1.5 flex-wrap">
+                        <div className="font-medium text-slate-900 flex items-center gap-1.5 flex-wrap">
                           <span>{lead.company_name}</span>
                           {lead.is_demo && <Badge variant="warning">演示</Badge>}
                           {lead.outreach_plan && <Badge variant="info">已有方案</Badge>}
                         </div>
-                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                        <div className="text-[11px] text-slate-500 mt-0.5">
                           {[lead.city, lead.country].filter(Boolean).join(", ")}
                           {lead.source_detail ? ` · ${lead.source_detail}` : ""}
                         </div>
@@ -320,16 +329,16 @@ export default function LeadsAssetLibraryPage() {
                             {score} / 100
                           </Badge>
                         ) : (
-                          <span className="text-[11px] text-zinc-400">待研究</span>
+                          <span className="text-[11px] text-slate-400">待研究</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-zinc-700">
+                      <td className="py-3 px-3 text-slate-700">
                         {lead.customer_type || lead.category || "-"}
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex flex-col gap-0.5 items-start">
                           <Badge variant={cs.variant}>{cs.label}</Badge>
-                          <span className="text-[10px] font-mono text-zinc-400 truncate max-w-[180px]">
+                          <span className="text-[10px] font-mono text-slate-400 truncate max-w-[180px]">
                             {cs.sub}
                           </span>
                         </div>
@@ -338,7 +347,7 @@ export default function LeadsAssetLibraryPage() {
                         {lead.recommended_action ? (
                           <Badge variant="neutral">{lead.recommended_action}</Badge>
                         ) : (
-                          <span className="text-zinc-400">-</span>
+                          <span className="text-slate-400">-</span>
                         )}
                       </td>
                       <td

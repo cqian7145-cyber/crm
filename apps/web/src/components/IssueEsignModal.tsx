@@ -1,5 +1,6 @@
 "use client";
 
+import { Press, Sheet } from "@/components/ui/motion";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -221,21 +222,20 @@ export function IssueEsignModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-3xl max-h-[90vh] bg-white rounded-lg shadow-2xl border border-zinc-200 flex flex-col overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between gap-3">
+    <Sheet title="签发样品协议或形式发票" close={()=>{if(!submitting)onClose()}} className="w-full max-w-3xl max-h-[90dvh] bg-white flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <FileSignature className="h-4 w-4 text-zinc-900" />
+            <FileSignature className="h-4 w-4 text-slate-900" />
             <div>
-              <h2 className="text-sm font-semibold text-zinc-950">
+              <h2 className="text-sm font-semibold text-slate-900">
                 签发样品协议 / 形式发票（DocuSeal E-Sign）
               </h2>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-slate-500">
                 人工核对 SKU、阶梯价与条款后签发；总金额由后端 Decimal 精准核算，绝不自动发信
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button aria-label="关闭签单窗口" variant="ghost" size="sm" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -261,7 +261,7 @@ export function IssueEsignModal({
                     </Badge>
                     {issuedDoc.mock_esign && <Badge variant="warning">MOCK_ESIGN</Badge>}
                   </div>
-                  <span className="font-mono font-bold text-sm text-zinc-950">
+                  <span className="font-mono font-bold text-sm text-slate-900">
                     {issuedDoc.currency} {issuedDoc.total_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </span>
                 </div>
@@ -277,7 +277,7 @@ export function IssueEsignModal({
                   </div>
                 )}
 
-                <div className="rounded border border-zinc-200 bg-white px-3 py-2 font-mono text-[11px] break-all text-zinc-800">
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 font-mono text-[11px] break-all text-slate-800">
                   {issuedDoc.signing_url}
                 </div>
 
@@ -326,43 +326,43 @@ export function IssueEsignModal({
           ) : (
             <form id="issue-esign-form" onSubmit={handleSubmit} className="space-y-4">
               {/* Doc Type Selector */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {(
                   [
                     ["SAMPLE_AGREEMENT", "样品协议（Sample Agreement）", "签署后自动推进 → SAMPLE_CONFIRMED"],
                     ["FORMAL_PI", "正式形式发票（Formal PI）", "签署后自动推进 → DEAL_WON"],
                   ] as const
                 ).map(([val, title, sub]) => (
-                  <button
+                  <Press
                     key={val}
                     type="button"
                     onClick={() => handleSwitchDocType(val)}
                     className={`text-left rounded-md border p-3 transition-colors ${
                       docType === val
-                        ? "border-zinc-900 bg-zinc-900 text-white"
-                        : "border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-800"
+                        ? "border-blue-500 bg-blue-500 text-white"
+                        : "border-slate-200 bg-white hover:bg-slate-50 text-slate-800"
                     }`}
                   >
                     <div className="font-semibold text-xs">{title}</div>
-                    <div className={`text-[10px] mt-0.5 ${docType === val ? "text-zinc-300" : "text-zinc-500"}`}>
+                    <div className={`text-[10px] mt-0.5 ${docType === val ? "text-blue-100" : "text-slate-500"}`}>
                       {sub}
                     </div>
-                  </button>
+                  </Press>
                 ))}
               </div>
 
               {/* Buyer Info */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">买方公司</label>
+                  <label className="text-[11px] font-medium text-slate-700">买方公司</label>
                   <Input required value={company} onChange={(e) => setCompany(e.target.value)} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">签字联系人</label>
+                  <label className="text-[11px] font-medium text-slate-700">签字联系人</label>
                   <Input required value={contactName} onChange={(e) => setContactName(e.target.value)} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">接收/签字邮箱</label>
+                  <label className="text-[11px] font-medium text-slate-700">接收/签字邮箱</label>
                   <Input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
                 </div>
               </div>
@@ -370,11 +370,11 @@ export function IssueEsignModal({
               {/* Trade Terms */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">贸易条款</label>
+                  <label className="text-[11px] font-medium text-slate-700">贸易条款</label>
                   <select
                     value={incoterm}
                     onChange={(e) => setIncoterm(e.target.value as "EXW" | "FOB" | "CIF" | "DDP")}
-                    className="h-8 w-full rounded-md border border-zinc-200 bg-white px-2 text-xs"
+                    className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs"
                   >
                     <option value="EXW">EXW</option>
                     <option value="FOB">FOB</option>
@@ -383,15 +383,15 @@ export function IssueEsignModal({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">币种</label>
+                  <label className="text-[11px] font-medium text-slate-700">币种</label>
                   <Input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">有效期至</label>
+                  <label className="text-[11px] font-medium text-slate-700">有效期至</label>
                   <Input type="date" required value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-700">运费 / 折扣</label>
+                  <label className="text-[11px] font-medium text-slate-700">运费 / 折扣</label>
                   <div className="flex gap-1">
                     <Input
                       type="number"
@@ -415,8 +415,8 @@ export function IssueEsignModal({
 
               {/* SKU Line Items */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-zinc-800">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="text-[11px] font-semibold text-slate-800">
                     SKU 报价明细（支持从产品报价库下拉带出或手工微调）
                   </label>
                   <Button
@@ -437,16 +437,16 @@ export function IssueEsignModal({
 
                 <div className="space-y-2">
                   {items.map((row, idx) => (
-                    <div key={idx} className="rounded-md border border-zinc-200 bg-zinc-50/70 p-2.5 space-y-2">
+                    <div key={idx} className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
                       {catalogSkus.length > 0 && (
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-zinc-500 shrink-0">从报价库快速带出：</span>
+                          <span className="text-[10px] text-slate-500 shrink-0">从报价库快速带出：</span>
                           <select
                             defaultValue=""
                             onChange={(e) => {
                               if (e.target.value) applyCatalogSku(idx, e.target.value);
                             }}
-                            className="h-7 flex-1 rounded border border-zinc-200 bg-white px-2 text-[11px]"
+                            className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 text-[11px]"
                           >
                             <option value="">-- 选择库内 SKU 阶梯价 --</option>
                             {catalogSkus.map((t) => (
@@ -461,8 +461,8 @@ export function IssueEsignModal({
                       <div className="grid grid-cols-12 gap-2 items-center">
                         <Input
                           required
-                          className="col-span-2 font-mono"
-                          placeholder="SKU"
+                          className="col-span-12 sm:col-span-2 font-mono"
+                          aria-label="SKU" placeholder="SKU"
                           value={row.sku_code}
                           onChange={(e) =>
                             setItems((prev) =>
@@ -472,7 +472,7 @@ export function IssueEsignModal({
                         />
                         <Input
                           required
-                          className="col-span-4"
+                          className="col-span-12 sm:col-span-4" aria-label="品名规格"
                           placeholder="品名规格"
                           value={row.product_name}
                           onChange={(e) =>
@@ -485,7 +485,7 @@ export function IssueEsignModal({
                           required
                           type="number"
                           min={1}
-                          className="col-span-2"
+                          className="col-span-6 sm:col-span-2" aria-label="数量"
                           placeholder="数量"
                           value={row.qty}
                           onChange={(e) =>
@@ -499,7 +499,7 @@ export function IssueEsignModal({
                           type="number"
                           step="0.01"
                           min={0}
-                          className="col-span-2 font-mono"
+                          className="col-span-6 sm:col-span-2 font-mono" aria-label="单价"
                           placeholder="单价"
                           value={row.unit_price}
                           onChange={(e) =>
@@ -508,9 +508,9 @@ export function IssueEsignModal({
                             )
                           }
                         />
-                        <div className="col-span-2 flex items-center justify-end gap-1">
+                        <div className="col-span-12 sm:col-span-2 flex items-center justify-end gap-1">
                           <Input
-                            className="w-20 text-[11px]"
+                            aria-label="交期" className="w-full sm:w-20 text-[11px]"
                             placeholder="交期"
                             value={row.lead_time_days}
                             onChange={(e) =>
@@ -524,9 +524,10 @@ export function IssueEsignModal({
                               type="button"
                               size="sm"
                               variant="ghost"
+                              aria-label={`删除第 ${idx+1} 行 SKU`}
                               onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
                             >
-                              <Trash2 className="h-3.5 w-3.5 text-zinc-400" />
+                              <Trash2 className="h-3.5 w-3.5 text-slate-400" />
                             </Button>
                           )}
                         </div>
@@ -537,12 +538,12 @@ export function IssueEsignModal({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-zinc-700">付款条款（payment_terms）</label>
+                <label className="text-[11px] font-medium text-slate-700">付款条款（payment_terms）</label>
                 <Input required value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-zinc-700">备注 / 特殊包装与认证说明（可选）</label>
+                <label className="text-[11px] font-medium text-slate-700">备注 / 特殊包装与认证说明（可选）</label>
                 <Textarea
                   rows={2}
                   value={notes}
@@ -551,12 +552,12 @@ export function IssueEsignModal({
                 />
               </div>
 
-              <div className="rounded-md border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between">
-                <div className="text-[11px] text-zinc-500">
+              <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between">
+                <div className="text-[11px] text-slate-500">
                   前端预览小计 {currency} {subtotalPreview.toFixed(2)} + 运费 {shipNum.toFixed(2)} - 折扣{" "}
                   {discNum.toFixed(2)}（提交时由后端 Decimal 强制重算）
                 </div>
-                <div className="font-mono font-bold text-sm text-zinc-950">
+                <div className="font-mono font-bold text-sm text-slate-900">
                   {currency} {totalPreview.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
@@ -564,7 +565,7 @@ export function IssueEsignModal({
           )}
         </div>
 
-        <div className="px-5 py-3 border-t border-zinc-200 bg-zinc-50/70 flex items-center justify-end gap-2">
+        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onClose}>
             {issuedDoc ? "关闭" : "取消"}
           </Button>
@@ -575,7 +576,6 @@ export function IssueEsignModal({
             </Button>
           )}
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

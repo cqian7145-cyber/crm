@@ -1,3 +1,4 @@
+import { Press } from "@/components/ui/motion";
 import { Account, Call, Detail, Quote, Run, money, save, stage } from "./types";
 import { IntelligencePanel } from "./IntelligencePanel";
 export function AccountPanel({
@@ -57,12 +58,12 @@ export function AccountPanel({
           <span>{a.owner ? "负责人 " + a.owner : "团队公海"}</span>
           {write && (
             <>
-              <button onClick={() => act(a.owner ? "share" : "claim")}>
+              <Press onClick={() => act(a.owner ? "share" : "claim")}>
                 {a.owner ? "放回公海" : "认领"}
-              </button>
-              <button onClick={() => mutate("/watch", { account: a.id })}>
+              </Press>
+              <Press onClick={() => mutate("/watch", { account: a.id })}>
                 观察企业
-              </button>
+              </Press>
             </>
           )}
         </div>
@@ -71,7 +72,7 @@ export function AccountPanel({
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 my-3">
           {Object.entries(a.points).map(([k, v]) => (
-            <div key={k} className="bg-zinc-50 rounded-lg p-2">
+            <div key={k} className="bg-slate-50 rounded-lg p-2">
               {k}
               <strong className="block text-xl">{v}</strong>
             </div>
@@ -101,10 +102,10 @@ export function AccountPanel({
         </details>
         {write && (
           <div className="flex gap-2 flex-wrap mt-3">
-            <button onClick={() => act("fit")}>确认匹配</button>
-            <button onClick={() => act("unfit")}>不适合</button>
+            <Press onClick={() => act("fit")}>确认匹配</Press>
+            <Press onClick={() => act("unfit")}>不适合</Press>
             {!d.blocked && (
-              <button
+              <Press
                 onClick={() => {
                   if (
                     confirm(
@@ -115,10 +116,10 @@ export function AccountPanel({
                 }}
               >
                 拒绝 / 退订
-              </button>
+              </Press>
             )}
             {admin && (
-              <button
+              <Press
                 onClick={() => {
                   if (
                     confirm(
@@ -129,7 +130,7 @@ export function AccountPanel({
                 }}
               >
                 删除资产
-              </button>
+              </Press>
             )}
           </div>
         )}
@@ -194,20 +195,20 @@ export function AccountPanel({
                 aria-label="待办或预约时间"
                 type="datetime-local"
               />
-              <button data-primary>记录进展</button>
+              <Press data-primary>记录进展</Press>
             </div>
           </form>
         )}
         {write && op.due && (
-          <button onClick={() => act("done")}>完成待办</button>
+          <Press onClick={() => act("done")}>完成待办</Press>
         )}
         {write && !d.blocked && a.label === "fit" && (
-          <button className="mt-3" onClick={() => act("draft")}>
+          <Press className="mt-3" onClick={() => act("draft")}>
             生成沟通草稿
-          </button>
+          </Press>
         )}
         {draft && (
-          <div className="mt-3 bg-teal-50 p-3 rounded-lg">
+          <div className="mt-3 bg-blue-50 p-3 rounded-lg">
             <p>
               {draft.engine === "model" ? "模型选题" : "规则选题"} · {a.sku} ·{" "}
               {e.source} · 不自动发送
@@ -218,9 +219,9 @@ export function AccountPanel({
             ) : (
               write &&
               !d.blocked && (
-                <button onClick={() => act("approve", { draft_id: draft.id })}>
+                <Press onClick={() => act("approve", { draft_id: draft.id })}>
                   审核通过
-                </button>
+                </Press>
               )
             )}
           </div>
@@ -294,7 +295,7 @@ export function AccountPanel({
                 付款及交货条件
                 <input name="terms" required />
               </label>
-              <button>创建新版本</button>
+              <Press>创建新版本</Press>
             </form>
           )}
         {d.quotes.map((q, i) => (
@@ -312,12 +313,12 @@ export function AccountPanel({
             {i === 0 && (
               <div className="flex gap-2 flex-wrap">
                 {admin && q.state === "draft" && (
-                  <button onClick={() => decide(q, "approve")}>
+                  <Press onClick={() => decide(q, "approve")}>
                     批准此版本
-                  </button>
+                  </Press>
                 )}
                 {["approved", "pending", "signed"].includes(q.state) && (
-                  <button
+                  <Press
                     onClick={() =>
                       run(async () => {
                         const pi = await call<{ html: string }>(
@@ -332,18 +333,18 @@ export function AccountPanel({
                     }
                   >
                     下载 PI
-                  </button>
+                  </Press>
                 )}
                 {admin && q.state === "approved" && !d.blocked && (
-                  <button onClick={() => decide(q, "submit")}>
+                  <Press onClick={() => decide(q, "submit")}>
                     提交 DocuSeal
-                  </button>
+                  </Press>
                 )}
                 {admin &&
                   ["pending", "submitting", "unknown"].includes(q.state) && (
-                    <button onClick={() => decide(q, "sync")}>
+                    <Press onClick={() => decide(q, "sync")}>
                       核对签署状态
-                    </button>
+                    </Press>
                   )}
               </div>
             )}

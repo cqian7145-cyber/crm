@@ -1,8 +1,10 @@
 "use client";
 
+import { Press } from "@/components/ui/motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowUpRight,
   AlertCircle,
   AlertTriangle,
   BookOpen,
@@ -34,6 +36,7 @@ import {
 } from "@/lib/api";
 import { summarizeLeadContactStatus } from "@/lib/studio";
 import { LeadDetailDrawer, type LeadDrawerTab } from "@/components/LeadDetailDrawer";
+import { CountUp } from "@/components/ui/metrics";
 import { Badge, Button, Card, Input } from "@/components/ui/primitives";
 
 const TARGET_COUNTS = [20, 50, 100, 200] as const;
@@ -462,17 +465,17 @@ export default function LeadStudioWorkbenchPage() {
     <div className="space-y-5">
       {/* Page Title */}
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-900">B2B 智能获客工作台</h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            多源异步并发采集 → 透明漏斗验邮评分 → 一键生成个性化开发方案，全流程实时推送
+        <div data-enter>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">智能获客工作台</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            选择目标市场，发现潜在客户并跟踪研究进度。
           </p>
         </div>
         {recentTasks.length > 1 && (
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-zinc-500">切换近期任务：</span>
+            <span className="text-slate-500">切换近期任务：</span>
             <select
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800"
+              className="h-10 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
               value={activeTask?.id || ""}
               onChange={(e) => {
                 if (e.target.value) loadTaskDetail(e.target.value);
@@ -489,10 +492,15 @@ export default function LeadStudioWorkbenchPage() {
         )}
       </div>
 
-      <Link href={activeTask && !activeTask.is_demo ? "/buyers?task=" + activeTask.id : "/buyers"}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">
-        <span><strong>买家工作台</strong>　授权名录导入 · 证据复核 · 样品与报价</span>
-        <span>{activeTask && !activeTask.is_demo ? "核对并导入任务" : "查看今日待办"} →</span>
+      <Link data-enter href={activeTask && !activeTask.is_demo ? "/buyers?task=" + activeTask.id : "/buyers"} className="buyer-link">
+        <span className="buyer-symbol"><Building2 size={20}/></span>
+        <div><strong>买家工作台</strong><p>搜索海外企业，核对采购记录，发现相似买家</p></div>
+        <svg aria-hidden viewBox="0 0 320 78" fill="none" className="link-tracks">
+          <path d="M2 84 Q55 4 130 35 T310 -11 M40 100 Q120 -14 224 42 T355 20" stroke="#93c5fd" strokeDasharray="4 4"/>
+          <path d="M10 49 C100 0 120 121 286 -12" stroke="#60a5fa"/>
+          <circle cx="183" cy="48" r="12" fill="#dbeafe"/><circle cx="183" cy="48" r="5" fill="#3b82f6" stroke="white" strokeWidth="2"/>
+        </svg>
+        <span>{activeTask && !activeTask.is_demo ? "核对并导入任务" : "进入买家工作台"}<ArrowUpRight size={16}/></span>
       </Link>
 
       {/* 1. Core Create Acquisition Task Card (with 6 Real Unified Sources) */}
@@ -500,13 +508,13 @@ export default function LeadStudioWorkbenchPage() {
         <form onSubmit={handleStartTask} className="space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-md bg-zinc-900 text-white flex items-center justify-center">
+              <div className="h-7 w-7 rounded-md bg-blue-500 text-white flex items-center justify-center">
                 <Compass className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">创建获客任务</h2>
-                <p className="text-[11px] text-zinc-500">
-                  输入市场、行业与产品，勾选任意真实数据源，提交后后台并发执行并实时推送漏斗进度
+                <h2 className="text-sm font-semibold text-slate-900">创建获客任务</h2>
+                <p className="text-[11px] text-slate-500">
+                  填写产品和客户画像，再选择采集渠道。
                 </p>
               </div>
             </div>
@@ -536,7 +544,7 @@ export default function LeadStudioWorkbenchPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
-              <label htmlFor="country-market-input" className="block text-xs font-medium text-zinc-700 mb-1">
+              <label htmlFor="country-market-input" className="block text-xs font-medium text-slate-700 mb-1">
                 目标国家 / 市场
               </label>
               <Input
@@ -548,7 +556,7 @@ export default function LeadStudioWorkbenchPage() {
             </div>
 
             <div>
-              <label htmlFor="target-industry-input" className="block text-xs font-medium text-zinc-700 mb-1">
+              <label htmlFor="target-industry-input" className="block text-xs font-medium text-slate-700 mb-1">
                 目标客户 / 行业
               </label>
               <Input
@@ -560,7 +568,7 @@ export default function LeadStudioWorkbenchPage() {
             </div>
 
             <div>
-              <label htmlFor="my-product-input" className="block text-xs font-medium text-zinc-700 mb-1">
+              <label htmlFor="my-product-input" className="block text-xs font-medium text-slate-700 mb-1">
                 我的产品
               </label>
               <Input
@@ -572,55 +580,55 @@ export default function LeadStudioWorkbenchPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">目标数量</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">目标数量</label>
               <div className="grid grid-cols-4 gap-1.5">
                 {TARGET_COUNTS.map((cnt) => (
-                  <button
+                  <Press
                     key={cnt}
                     type="button"
-                    onClick={() => setTargetCount(cnt)}
-                    className={`h-8 rounded-md border text-xs font-medium transition-colors ${
+                    indicator="count" selected={targetCount===cnt} onClick={() => setTargetCount(cnt)}
+                    className={`h-10 rounded-md border text-xs font-medium transition-colors ${
                       targetCount === cnt
-                        ? "bg-zinc-900 text-white border-zinc-900"
-                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                        ? "bg-blue-500 text-white border-blue-500"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                     }`}
                   >
                     {cnt}
-                  </button>
+                  </Press>
                 ))}
               </div>
             </div>
           </div>
 
           {/* 6 Unified Real Data Sources Grid */}
-          <div className="space-y-2.5 pt-2 border-t border-zinc-100">
+          <div className="space-y-2.5 pt-2 border-t border-slate-100">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="text-xs font-medium text-zinc-700">
-                采集数据源（已选 {selectedSources.length} / 6，全部真实可执行）
+              <span className="text-xs font-medium text-slate-700">
+                采集数据源　{selectedSources.length} / 6
               </span>
-              <div className="flex items-center gap-4 text-xs">
-                <label className="inline-flex items-center gap-1.5 text-zinc-700 cursor-pointer">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={autoResearch}
                     onChange={(e) => setAutoResearch(e.target.checked)}
-                    className="rounded border-zinc-300"
+                    className="rounded border-slate-300"
                   />
-                  <span>自动研究客户与 Go 验邮</span>
+                  <span>自动研究与验邮</span>
                 </label>
-                <label className="inline-flex items-center gap-1.5 text-zinc-700 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={autoGeneratePlans}
                     onChange={(e) => setAutoGeneratePlans(e.target.checked)}
-                    className="rounded border-zinc-300"
+                    className="rounded border-slate-300"
                   />
                   <span>自动生成高匹配开发方案</span>
                 </label>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+            <div className="source-grid grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
               {SOURCE_OPTIONS.map((src) => {
                 const Icon = src.icon;
                 const checked = selectedSources.includes(src.id);
@@ -629,23 +637,23 @@ export default function LeadStudioWorkbenchPage() {
                     key={src.id}
                     className={`flex flex-col gap-1 rounded-lg border p-2.5 cursor-pointer transition-all select-none ${
                       checked
-                        ? "border-zinc-900 bg-zinc-900/[0.03] ring-1 ring-zinc-900/15"
-                        : "border-zinc-200 bg-white hover:border-zinc-300"
+                        ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500/15"
+                        : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-900">
-                        <Icon className="h-3.5 w-3.5 text-zinc-600 shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
+                        <Icon className="h-3.5 w-3.5 text-slate-600 shrink-0" />
                         {src.label}
                       </span>
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleSource(src.id)}
-                        className="rounded border-zinc-300"
+                        className="rounded border-slate-300"
                       />
                     </div>
-                    <span className="text-[10px] leading-snug text-zinc-500">{src.hint}</span>
+                    <span className="text-[10px] leading-snug text-slate-500">{src.hint}</span>
                   </label>
                 );
               })}
@@ -659,7 +667,7 @@ export default function LeadStudioWorkbenchPage() {
                 </span>
                 <Link
                   href="/settings"
-                  className="font-medium underline underline-offset-2 text-amber-950 hover:text-black"
+                  className="font-medium underline underline-offset-2 text-amber-950 hover:text-slate-900"
                 >
                   前往集成与设置配置 →
                 </Link>
@@ -673,7 +681,7 @@ export default function LeadStudioWorkbenchPage() {
       <Card className="p-4 space-y-3.5">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-xs font-semibold text-zinc-900">6 步异步获客流水线与实时漏斗</h2>
+            <h2 className="text-xs font-semibold text-slate-900">获客进度</h2>
             {activeTask && (
               <Badge
                 variant={
@@ -739,8 +747,8 @@ export default function LeadStudioWorkbenchPage() {
         </div>
 
         {/* Live Step Caption */}
-        <div className="text-[11px] text-zinc-600">
-          {activeTask ? activeTask.current_step : "勾选上方数据源并点击「一键找客户」启动多源异步流水线"}
+        <div className="text-[11px] text-slate-600">
+          {activeTask ? activeTask.current_step : "创建任务后，在这里查看每一步的结果。"}
         </div>
 
         {activeTask?.error_message && (
@@ -750,10 +758,10 @@ export default function LeadStudioWorkbenchPage() {
         )}
 
         {/* 6 Visual Pipeline Nodes */}
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+        <div className="pipeline grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
           {pipelineSteps.map((step, idx) => (
             <div
-              key={step.key}
+              key={step.key} data-step={step.state}
               className={`rounded-lg border p-3 transition-all ${
                 step.state === "done"
                   ? "border-emerald-200 bg-emerald-50/60"
@@ -761,11 +769,11 @@ export default function LeadStudioWorkbenchPage() {
                   ? "border-sky-300 bg-sky-50/70 shadow-sm"
                   : step.state === "partial_failed"
                   ? "border-amber-300 bg-amber-50/70"
-                  : "border-zinc-200 bg-zinc-50/50"
+                  : "border-slate-200 bg-slate-50/50"
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-semibold text-zinc-400">STEP {idx + 1}</span>
+                <span className="text-[10px] font-semibold text-slate-400">STEP {idx + 1}</span>
                 {step.state === "done" ? (
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                 ) : step.state === "in_progress" ? (
@@ -773,14 +781,14 @@ export default function LeadStudioWorkbenchPage() {
                 ) : step.state === "partial_failed" ? (
                   <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
                 ) : step.state === "cancelled" ? (
-                  <XCircle className="h-3.5 w-3.5 text-zinc-400" />
+                  <XCircle className="h-3.5 w-3.5 text-slate-400" />
                 ) : (
-                  <Circle className="h-3.5 w-3.5 text-zinc-300" />
+                  <Circle className="h-3.5 w-3.5 text-blue-100" />
                 )}
               </div>
-              <div className="mt-1.5 text-xs font-medium text-zinc-900 leading-tight">{step.title}</div>
+              <div className="mt-1.5 text-xs font-medium text-slate-900 leading-tight">{step.title}</div>
               <div className="mt-1 flex items-center justify-between gap-1 flex-wrap">
-                <span className="text-[10px] tabular-nums text-zinc-600">{step.countText}</span>
+                <span className="text-[10px] tabular-nums text-slate-600">{step.countText}</span>
                 {stageBadge(step.state)}
               </div>
             </div>
@@ -791,40 +799,40 @@ export default function LeadStudioWorkbenchPage() {
         {activeTask && (
           <div
             data-testid="task-funnel-strip"
-            className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center flex-wrap gap-x-3 gap-y-1.5 text-xs text-zinc-700"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center flex-wrap gap-x-3 gap-y-1.5 text-xs text-slate-700"
           >
-            <span className="font-semibold text-zinc-900">透明漏斗：</span>
+            <span className="font-semibold text-slate-900">透明漏斗：</span>
             <span>
-              发现 <strong className="tabular-nums text-zinc-900">{activeTask.discovered_count + activeTask.deduped_count}</strong> 家
+              发现 <strong className="tabular-nums text-slate-900"><CountUp to={activeTask.discovered_count + activeTask.deduped_count}/></strong> 家
             </span>
-            <span className="text-zinc-300">→</span>
+            <span className="text-blue-100">→</span>
             <span>
-              去重过滤 <strong className="tabular-nums text-zinc-900">{activeTask.deduped_count}</strong> 家
+              去重过滤 <strong className="tabular-nums text-slate-900"><CountUp to={activeTask.deduped_count}/></strong> 家
             </span>
-            <span className="text-zinc-300">→</span>
+            <span className="text-blue-100">→</span>
             <span>
-              提取联系方式 <strong className="tabular-nums text-zinc-900">{activeTask.contacts_extracted_count}</strong> 家
+              提取联系方式 <strong className="tabular-nums text-slate-900"><CountUp to={activeTask.contacts_extracted_count}/></strong> 家
             </span>
-            <span className="text-zinc-300">→</span>
+            <span className="text-blue-100">→</span>
             <span>
-              验邮有效 <strong className="tabular-nums text-emerald-700">{activeTask.verified_valid_count}</strong> 家
-              <span className="text-zinc-500 ml-1">
-                （拦截风险/死邮 <strong className="tabular-nums text-amber-700">{activeTask.risky_or_invalid_count}</strong> 家）
+              验邮有效 <strong className="tabular-nums text-emerald-700"><CountUp to={activeTask.verified_valid_count}/></strong> 家
+              <span className="text-slate-500 ml-1">
+                （拦截风险/死邮 <strong className="tabular-nums text-amber-700"><CountUp to={activeTask.risky_or_invalid_count}/></strong> 家）
               </span>
             </span>
-            <span className="text-zinc-300">→</span>
+            <span className="text-blue-100">→</span>
             <span>
-              高匹配 <strong className="tabular-nums text-sky-700">{activeTask.qualified_count}</strong> 家
+              高匹配 <strong className="tabular-nums text-sky-700"><CountUp to={activeTask.qualified_count}/></strong> 家
             </span>
-            <span className="text-zinc-300">→</span>
+            <span className="text-blue-100">→</span>
             <span>
-              产出开发方案 <strong className="tabular-nums text-zinc-900">{activeTask.plans_generated_count}</strong> 份
+              产出开发方案 <strong className="tabular-nums text-slate-900"><CountUp to={activeTask.plans_generated_count}/></strong> 份
             </span>
             {activeTask.failed_count > 0 && (
               <>
-                <span className="text-zinc-300">·</span>
+                <span className="text-blue-100">·</span>
                 <span className="text-red-700">
-                  单条失败 <strong className="tabular-nums">{activeTask.failed_count}</strong> 家
+                  单条失败 <strong className="tabular-nums"><CountUp to={activeTask.failed_count}/></strong> 家
                 </span>
               </>
             )}
@@ -834,15 +842,15 @@ export default function LeadStudioWorkbenchPage() {
 
       {/* 3. Current Task Decision Results Table */}
       <Card className="overflow-hidden">
-        <div className="px-4 py-3 border-b border-zinc-200 flex items-center justify-between flex-wrap gap-2 bg-zinc-50/60">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2 bg-slate-50/60">
           <div>
-            <h2 className="text-xs font-semibold text-zinc-900">
+            <h2 className="text-xs font-semibold text-slate-900">
               本次任务客户产出
               {activeTask
                 ? `（${activeTask.leads.length} 家 · ${activeTask.country_market} / ${activeTask.target_industry}）`
                 : ""}
             </h2>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-slate-500">
               点击任意企业打开统一详情抽屉，查看官网研究报告、Go 验邮状态与可编辑开发方案
             </p>
           </div>
@@ -881,19 +889,19 @@ export default function LeadStudioWorkbenchPage() {
 
         {!activeTask || activeTask.leads.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <Compass className="h-8 w-8 text-zinc-300 mx-auto" />
-            <div className="text-sm font-medium text-zinc-700">
+            <Compass className="h-8 w-8 text-blue-100 mx-auto" />
+            <div className="text-sm font-medium text-slate-700">
               {isTaskRunning ? "异步引擎正在多源采集并入库目标企业..." : "还没有获客任务产出"}
             </div>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-slate-500">
               在上方输入市场、行业和产品，勾选任意数据源并点击「一键找客户」。
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[760px] text-left border-collapse">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50/40 text-[11px] font-medium text-zinc-500">
+                <tr className="border-b border-slate-200 bg-slate-50/40 text-[11px] font-medium text-slate-500">
                   <th className="py-2.5 px-4">企业</th>
                   <th className="py-2.5 px-3">匹配度</th>
                   <th className="py-2.5 px-3">客户类型</th>
@@ -903,18 +911,26 @@ export default function LeadStudioWorkbenchPage() {
                   <th className="py-2.5 px-4 text-right">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {activeTask.leads.map((lead) => {
                   const contactSummary = summarizeLeadContactStatus(lead);
                   const score = lead.icp_score;
                   return (
                     <tr
                       key={lead.id}
+                      tabIndex={0}
+                      aria-label={`查看 ${lead.company_name} 的客户详情`}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.target !== e.currentTarget) return;
+                        // Prevent Enter from also activating the newly focused dialog close button.
+                        e.preventDefault();
+                        if (!e.repeat) e.currentTarget.click();
+                      }}
                       onClick={() => openLeadDrawer(lead, "research")}
-                      className="hover:bg-zinc-50/90 cursor-pointer transition-colors"
+                      className="hover:bg-slate-50/90 cursor-pointer transition-colors"
                     >
                       <td className="py-3 px-4">
-                        <div className="font-medium text-zinc-900 flex items-center gap-1.5 flex-wrap">
+                        <div className="font-medium text-slate-900 flex items-center gap-1.5 flex-wrap">
                           <span>{lead.company_name}</span>
                           {lead.outreach_plan && <Badge variant="info">已有方案</Badge>}
                           {lead.research_status === "FAILED" && (
@@ -923,7 +939,7 @@ export default function LeadStudioWorkbenchPage() {
                             </Badge>
                           )}
                         </div>
-                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                        <div className="text-[11px] text-slate-500 mt-0.5">
                           {[lead.city, lead.country].filter(Boolean).join(", ")}
                           {lead.website_url
                             ? ` · ${lead.website_url.replace(/^https?:\/\//, "")}`
@@ -939,16 +955,16 @@ export default function LeadStudioWorkbenchPage() {
                             {score} / 100
                           </Badge>
                         ) : (
-                          <span className="text-[11px] text-zinc-400">待研究</span>
+                          <span className="text-[11px] text-slate-400">待研究</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-zinc-700">
+                      <td className="py-3 px-3 text-slate-700">
                         {lead.customer_type || lead.category || "待识别"}
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex flex-col gap-0.5 items-start">
                           <Badge variant={contactSummary.variant}>{contactSummary.label}</Badge>
-                          <span className="text-[10px] text-zinc-400 font-mono truncate max-w-[170px]">
+                          <span className="text-[10px] text-slate-400 font-mono truncate max-w-[170px]">
                             {contactSummary.sub}
                           </span>
                         </div>
@@ -957,11 +973,11 @@ export default function LeadStudioWorkbenchPage() {
                         {lead.recommended_action ? (
                           <Badge variant="neutral">{lead.recommended_action}</Badge>
                         ) : (
-                          <span className="text-[11px] text-zinc-400">-</span>
+                          <span className="text-[11px] text-slate-400">-</span>
                         )}
                       </td>
                       <td className="py-3 px-3">
-                        <span className="inline-block rounded bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] text-zinc-700 max-w-[160px] truncate">
+                        <span className="inline-block rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] text-slate-700 max-w-[160px] truncate">
                           {lead.source_detail || lead.source_channel || lead.source}
                         </span>
                       </td>

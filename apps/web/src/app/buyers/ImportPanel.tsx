@@ -1,3 +1,4 @@
+import { Press } from "@/components/ui/motion";
 import { useState } from "react";
 import { Board, Call, Preview, Run, save } from "./types";
 const header =
@@ -121,14 +122,14 @@ export function ImportPanel({
       ) : (
         <>
           <div className="flex flex-wrap gap-3">
-            <button
+            <Press
               type="button"
               onClick={() =>
                 save("buyer-template.csv", header + "\r\n", "text/csv")
               }
             >
               下载空白模板
-            </button>
+            </Press>
             <input
               aria-label="选择 CSV"
               type="file"
@@ -232,7 +233,7 @@ export function ImportPanel({
         </div>
       </div>
       {view && (
-        <div className="rounded-lg bg-teal-50 p-4 space-y-1">
+        <div className="rounded-lg bg-blue-50 p-4 space-y-1">
           <h2>
             03　确认 {view.total} 行 · {view.unique} 家 · 复用 {view.reuse} 家
           </h2>
@@ -244,7 +245,7 @@ export function ImportPanel({
           ))}
         </div>
       )}
-      <button data-primary>{view ? "确认入库" : "预览与校验"}</button>{" "}
+      <Press data-primary>{view ? "确认入库" : "预览与校验"}</Press>{" "}
       <span>校验失败时可修正原表重试</span>
     </form>
   );

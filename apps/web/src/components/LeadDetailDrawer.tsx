@@ -1,5 +1,7 @@
 "use client";
 
+import { Press, Sheet, Swap } from "@/components/ui/motion";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -44,7 +46,11 @@ interface LeadDetailDrawerProps {
   onLeadUpdated: (updated: Lead) => void;
 }
 
-export function LeadDetailDrawer({
+export function LeadDetailDrawer(props: LeadDetailDrawerProps) {
+  return <AnimatePresence mode="wait">{props.lead && <LeadView key={props.lead.id} {...props}/>}</AnimatePresence>
+}
+
+function LeadView({
   lead,
   initialTab = "research",
   myProductContext,
@@ -264,23 +270,18 @@ export function LeadDetailDrawer({
       : "neutral";
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex justify-end bg-zinc-950/40 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`企业详情：${currentLead.company_name}`}
-    >
-      <div className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-zinc-200 flex flex-col">
+    <Sheet drawer title={"企业详情："+currentLead.company_name} close={onClose}
+      className="w-full max-w-2xl bg-white h-full flex flex-col">
         {/* Drawer Header */}
-        <div className="px-5 py-4 border-b border-zinc-200 bg-zinc-50/70 space-y-3">
+        <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-semibold text-zinc-900 truncate">
+                <h2 className="text-base font-semibold text-slate-900 truncate">
                   {currentLead.company_name}
                 </h2>
                 {currentLead.notes?.includes("[Buyer Studio ") && (
-                  <details className="w-full text-xs text-teal-800">
+                  <details className="w-full text-xs text-blue-800">
                     <summary>买家工作台同步记录</summary>
                     <div className="whitespace-pre-wrap">{currentLead.notes.split("\n").filter(line=>line.startsWith("[Buyer Studio ")).join("\n")}</div>
                   </details>
@@ -298,7 +299,7 @@ export function LeadDetailDrawer({
                   <Badge variant="neutral">建议：{currentLead.recommended_action}</Badge>
                 )}
               </div>
-              <div className="mt-1 flex items-center gap-3 text-[11px] text-zinc-500 flex-wrap">
+              <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
                 {(currentLead.city || currentLead.country) && (
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3 w-3" />
@@ -319,19 +320,19 @@ export function LeadDetailDrawer({
                 )}
               </div>
             </div>
-            <button
+            <Press
               type="button"
               onClick={onClose}
-              className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800"
+              className="rounded-md p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
               aria-label="关闭详情抽屉"
             >
               <X className="h-4 w-4" />
-            </button>
+            </Press>
           </div>
 
           {/* Primary Action Bar */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 bg-zinc-200/60 p-0.5 rounded-lg">
+            <div className="flex items-center gap-1.5 bg-slate-200/60 p-0.5 rounded-lg">
               {(
                 [
                   { id: "research", label: "企业研究报告" },
@@ -339,18 +340,18 @@ export function LeadDetailDrawer({
                   { id: "history", label: "跟进与历史" },
                 ] as const
               ).map((t) => (
-                <button
+                <Press
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  indicator="lead-tab" selected={tab===t.id} onClick={() => setTab(t.id)}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                     tab === t.id
-                      ? "bg-white text-zinc-900 shadow-sm"
-                      : "text-zinc-600 hover:text-zinc-900"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   {t.label}
-                </button>
+                </Press>
               ))}
             </div>
 
@@ -398,21 +399,22 @@ export function LeadDetailDrawer({
             }`}
           >
             <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100">
+            <Press type="button" onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100">
               <X className="h-3.5 w-3.5" />
-            </button>
+            </Press>
           </div>
         )}
 
         {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-5">
+          <Swap id={tab} className="space-y-4">
           {/* TAB 1: 企业研究报告 */}
           {tab === "research" && (
             <>
               {/* Basic Links & Public Contacts */}
               <Card className="p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-zinc-900">企业信息与公开商业联系方式</h3>
+                  <h3 className="text-xs font-semibold text-slate-900">企业信息与公开商业联系方式</h3>
                   <div className="flex items-center gap-2">
                     {currentLead.website_url && (
                       <a
@@ -431,7 +433,7 @@ export function LeadDetailDrawer({
                         href={currentLead.google_maps_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-zinc-600 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] text-slate-600 hover:underline"
                       >
                         <MapPin className="h-3 w-3" />
                         地图主页
@@ -441,16 +443,16 @@ export function LeadDetailDrawer({
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-md bg-zinc-50 border border-zinc-100 p-2.5">
-                    <div className="text-[10px] text-zinc-400">公开电话</div>
-                    <div className="mt-0.5 font-medium text-zinc-800 flex items-center gap-1.5">
-                      <Phone className="h-3 w-3 text-zinc-400" />
+                  <div className="rounded-md bg-slate-50 border border-slate-100 p-2.5">
+                    <div className="text-[10px] text-slate-400">公开电话</div>
+                    <div className="mt-0.5 font-medium text-slate-800 flex items-center gap-1.5">
+                      <Phone className="h-3 w-3 text-slate-400" />
                       {currentLead.phone || "未公开"}
                     </div>
                   </div>
-                  <div className="rounded-md bg-zinc-50 border border-zinc-100 p-2.5">
-                    <div className="text-[10px] text-zinc-400">官网地址</div>
-                    <div className="mt-0.5 font-medium text-zinc-800 truncate">
+                  <div className="rounded-md bg-slate-50 border border-slate-100 p-2.5">
+                    <div className="text-[10px] text-slate-400">官网地址</div>
+                    <div className="mt-0.5 font-medium text-slate-800 truncate">
                       {currentLead.website_url || "无官网（使用地图信息降级研究）"}
                     </div>
                   </div>
@@ -459,17 +461,17 @@ export function LeadDetailDrawer({
                 {/* Transparent Email Verifications */}
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-zinc-700 flex items-center gap-1.5">
-                      <Mail className="h-3.5 w-3.5 text-zinc-500" />
+                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 text-slate-500" />
                       Go 验邮服务检测结果（透明展示，不隐藏风险）
                     </span>
-                    <span className="text-zinc-400">
+                    <span className="text-slate-400">
                       共 {currentLead.email_verifications.length} 个邮箱
                     </span>
                   </div>
 
                   {currentLead.email_verifications.length === 0 ? (
-                    <div className="rounded-md border border-dashed border-zinc-200 p-3 text-[11px] text-zinc-500">
+                    <div className="rounded-md border border-dashed border-slate-200 p-3 text-[11px] text-slate-500">
                       {currentLead.primary_email
                         ? `已提取邮箱 ${currentLead.primary_email}，点击右上角「一键研究客户」即可触发 Go 验邮服务验证状态。`
                         : "暂未提取到公开邮箱，点击「一键研究客户」抓取官网 /about /contact /products 提取并验证。"}
@@ -481,16 +483,16 @@ export function LeadDetailDrawer({
                         return (
                           <div
                             key={ev.id}
-                            className="flex items-center justify-between gap-2 rounded-md border border-zinc-200 px-3 py-2 bg-white"
+                            className="flex items-center justify-between gap-2 rounded-md border border-slate-200 px-3 py-2 bg-white"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs font-mono font-medium text-zinc-900">
+                                <span className="text-xs font-mono font-medium text-slate-900">
                                   {ev.email}
                                 </span>
                                 <Badge variant={cls.variant}>{cls.label}</Badge>
                               </div>
-                              <div className="text-[10px] text-zinc-500 mt-0.5">
+                              <div className="text-[10px] text-slate-500 mt-0.5">
                                 {cls.detail}
                                 {ev.source_page ? ` · 来源：${ev.source_page}` : ""}
                               </div>
@@ -518,9 +520,9 @@ export function LeadDetailDrawer({
               {/* AI Research & Procurement Fit Report */}
               {!ai ? (
                 <Card className="p-6 text-center space-y-3 border-dashed">
-                  <Search className="h-7 w-7 text-zinc-400 mx-auto" />
-                  <div className="text-sm font-medium text-zinc-800">尚未生成企业研究报告</div>
-                  <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                  <Search className="h-7 w-7 text-slate-400 mx-auto" />
+                  <div className="text-sm font-medium text-slate-800">尚未生成企业研究报告</div>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
                     点击「一键研究客户」自动抓取分析官网（首页 / 关于 / 联系 / 产品页）、验证公开邮箱，并结合你的产品给出 0–100 采购匹配度报告。
                   </p>
                   <Button type="button" onClick={handleResearch} disabled={researching}>
@@ -530,18 +532,18 @@ export function LeadDetailDrawer({
               ) : (
                 <Card className="p-4 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-zinc-900">AI 采购匹配度研究报告</h3>
-                    <span className="text-[10px] text-zinc-400">模型：{ai.llm_model || "auto"}</span>
+                    <h3 className="text-xs font-semibold text-slate-900">AI 采购匹配度研究报告</h3>
+                    <span className="text-[10px] text-slate-400">模型：{ai.llm_model || "auto"}</span>
                   </div>
 
                   {/* Score Bar */}
-                  <div className="rounded-lg bg-zinc-50 border border-zinc-200/80 p-3.5 space-y-2.5">
+                  <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-zinc-500">采购匹配度总分</div>
-                        <div className="text-2xl font-bold tabular-nums text-zinc-900">
+                        <div className="text-[11px] text-slate-500">采购匹配度总分</div>
+                        <div className="text-2xl font-bold tabular-nums text-slate-900">
                           {ai.icp_score ?? "-"}
-                          <span className="text-xs font-normal text-zinc-400"> / 100</span>
+                          <span className="text-xs font-normal text-slate-400"> / 100</span>
                         </div>
                       </div>
                       <div className="text-right space-y-1">
@@ -550,7 +552,7 @@ export function LeadDetailDrawer({
                             {ai.icp_passed ? "符合目标采购画像" : "匹配度偏低"}
                           </Badge>
                         </div>
-                        <div className="text-[11px] text-zinc-600">
+                        <div className="text-[11px] text-slate-600">
                           推荐动作：<strong>{currentLead.recommended_action || "调研需求"}</strong>
                         </div>
                       </div>
@@ -558,21 +560,21 @@ export function LeadDetailDrawer({
 
                     {breakdown && (
                       <div className="grid grid-cols-3 gap-2 pt-1">
-                        <div className="rounded bg-white border border-zinc-200 px-2.5 py-1.5">
-                          <div className="text-[10px] text-zinc-400">行业契合</div>
-                          <div className="text-xs font-semibold tabular-nums text-zinc-900">
+                        <div className="rounded bg-white border border-slate-200 px-2.5 py-1.5">
+                          <div className="text-[10px] text-slate-400">行业契合</div>
+                          <div className="text-xs font-semibold tabular-nums text-slate-900">
                             {breakdown.industry_fit ?? "-"} / 35
                           </div>
                         </div>
-                        <div className="rounded bg-white border border-zinc-200 px-2.5 py-1.5">
-                          <div className="text-[10px] text-zinc-400">商业模式</div>
-                          <div className="text-xs font-semibold tabular-nums text-zinc-900">
+                        <div className="rounded bg-white border border-slate-200 px-2.5 py-1.5">
+                          <div className="text-[10px] text-slate-400">商业模式</div>
+                          <div className="text-xs font-semibold tabular-nums text-slate-900">
                             {breakdown.business_model_fit ?? "-"} / 35
                           </div>
                         </div>
-                        <div className="rounded bg-white border border-zinc-200 px-2.5 py-1.5">
-                          <div className="text-[10px] text-zinc-400">规模信号</div>
-                          <div className="text-xs font-semibold tabular-nums text-zinc-900">
+                        <div className="rounded bg-white border border-slate-200 px-2.5 py-1.5">
+                          <div className="text-[10px] text-slate-400">规模信号</div>
+                          <div className="text-xs font-semibold tabular-nums text-slate-900">
                             {breakdown.scale_signal ?? "-"} / 30
                           </div>
                         </div>
@@ -580,7 +582,7 @@ export function LeadDetailDrawer({
                     )}
 
                     {ai.icp_reason && (
-                      <p className="text-xs text-zinc-700 leading-relaxed pt-1">{ai.icp_reason}</p>
+                      <p className="text-xs text-slate-700 leading-relaxed pt-1">{ai.icp_reason}</p>
                     )}
 
                     {breakdown?.red_flags && breakdown.red_flags.length > 0 && (
@@ -599,14 +601,14 @@ export function LeadDetailDrawer({
                   {/* Business Summary & Products */}
                   {businessSummary && (
                     <div>
-                      <div className="text-[11px] font-medium text-zinc-500 mb-1">主营业务摘要</div>
-                      <p className="text-xs text-zinc-800 leading-relaxed">{businessSummary}</p>
+                      <div className="text-[11px] font-medium text-slate-500 mb-1">主营业务摘要</div>
+                      <p className="text-xs text-slate-800 leading-relaxed">{businessSummary}</p>
                     </div>
                   )}
 
                   {ai.main_products && ai.main_products.length > 0 && (
                     <div>
-                      <div className="text-[11px] font-medium text-zinc-500 mb-1.5">识别到的主营产品/服务</div>
+                      <div className="text-[11px] font-medium text-slate-500 mb-1.5">识别到的主营产品/服务</div>
                       <div className="flex flex-wrap gap-1.5">
                         {ai.main_products.map((prod) => (
                           <Badge key={prod} variant="neutral">
@@ -619,12 +621,12 @@ export function LeadDetailDrawer({
 
                   {ai.crawled_urls && ai.crawled_urls.length > 0 && (
                     <div>
-                      <div className="text-[11px] font-medium text-zinc-500 mb-1">已分析页面</div>
+                      <div className="text-[11px] font-medium text-slate-500 mb-1">已分析页面</div>
                       <div className="flex flex-wrap gap-1.5">
                         {ai.crawled_urls.map((u) => (
                           <span
                             key={u}
-                            className="text-[10px] font-mono bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded"
+                            className="text-[10px] font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded"
                           >
                             {u}
                           </span>
@@ -642,9 +644,9 @@ export function LeadDetailDrawer({
             <>
               {!plan ? (
                 <Card className="p-8 text-center space-y-3 border-dashed">
-                  <Sparkles className="h-8 w-8 text-zinc-400 mx-auto" />
-                  <div className="text-sm font-semibold text-zinc-900">尚未生成客户开发方案</div>
-                  <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                  <Sparkles className="h-8 w-8 text-slate-400 mx-auto" />
+                  <div className="text-sm font-semibold text-slate-900">尚未生成客户开发方案</div>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
                     基于该企业的研究报告、客户类型（{currentLead.customer_type || "待识别"}）与你的产品卖点，一键生成「个性化首封开发信 + 产品推荐策略 + Day 0/3/7 三步跟进建议」。
                   </p>
                   <Button type="button" size="lg" onClick={handleGeneratePlan} disabled={generatingPlan}>
@@ -658,8 +660,8 @@ export function LeadDetailDrawer({
                   <Card className="p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">
-                        <Mail className="h-4 w-4 text-zinc-700" />
-                        <h3 className="text-xs font-semibold text-zinc-900">个性化首封开发信（可在线微调）</h3>
+                        <Mail className="h-4 w-4 text-slate-700" />
+                        <h3 className="text-xs font-semibold text-slate-900">个性化首封开发信（可在线微调）</h3>
                         <Badge
                           variant={
                             plan.status === "QUEUED_OR_SENT"
@@ -708,7 +710,7 @@ export function LeadDetailDrawer({
 
                     <div className="space-y-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-500 mb-1">邮件主题</label>
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1">邮件主题</label>
                         <Input
                           value={subjectDraft}
                           onChange={(e) => setSubjectDraft(e.target.value)}
@@ -716,7 +718,7 @@ export function LeadDetailDrawer({
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-500 mb-1">邮件正文</label>
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1">邮件正文</label>
                         <Textarea
                           rows={8}
                           value={bodyDraft}
@@ -770,8 +772,8 @@ export function LeadDetailDrawer({
                   {/* Product Recommendation Cards */}
                   <Card className="p-4 space-y-3">
                     <div className="flex items-center gap-2">
-                      <Package className="h-4 w-4 text-zinc-700" />
-                      <h3 className="text-xs font-semibold text-zinc-900">
+                      <Package className="h-4 w-4 text-slate-700" />
+                      <h3 className="text-xs font-semibold text-slate-900">
                         产品推荐策略（{plan.recommended_products_json.length} 条）
                       </h3>
                     </div>
@@ -779,10 +781,10 @@ export function LeadDetailDrawer({
                       {plan.recommended_products_json.map((prod, idx) => (
                         <div
                           key={`${prod.item_name}-${idx}`}
-                          className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-1"
+                          className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1"
                         >
-                          <div className="text-xs font-semibold text-zinc-900">{prod.item_name}</div>
-                          <div className="text-[11px] text-zinc-600">{prod.angle}</div>
+                          <div className="text-xs font-semibold text-slate-900">{prod.item_name}</div>
+                          <div className="text-[11px] text-slate-600">{prod.angle}</div>
                           <div className="text-[11px] text-emerald-700 font-medium pt-0.5">
                             切入条件：{prod.suggested_moq_or_offer}
                           </div>
@@ -794,20 +796,20 @@ export function LeadDetailDrawer({
                   {/* 3-Step Follow-up Timeline */}
                   <Card className="p-4 space-y-3">
                     <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-zinc-700" />
-                      <h3 className="text-xs font-semibold text-zinc-900">3 步跟进建议时间线（Day 0 / 3 / 7）</h3>
+                      <Clock className="h-4 w-4 text-slate-700" />
+                      <h3 className="text-xs font-semibold text-slate-900">3 步跟进建议时间线（Day 0 / 3 / 7）</h3>
                     </div>
                     <div className="space-y-2.5">
                       {plan.followup_steps_json.map((step, idx) => (
                         <div
                           key={`${step.day_offset}-${idx}`}
-                          className="rounded-lg border border-zinc-200 p-3 space-y-1.5"
+                          className="rounded-lg border border-slate-200 p-3 space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <Badge variant="info">Day {step.day_offset}</Badge>
                               <Badge variant="neutral">{step.channel}</Badge>
-                              <span className="text-xs font-medium text-zinc-900">{step.objective}</span>
+                              <span className="text-xs font-medium text-slate-900">{step.objective}</span>
                             </div>
                             <Button
                               type="button"
@@ -823,7 +825,7 @@ export function LeadDetailDrawer({
                               复制话术
                             </Button>
                           </div>
-                          <p className="text-[11px] text-zinc-600 whitespace-pre-wrap leading-relaxed bg-zinc-50 rounded p-2">
+                          <p className="text-[11px] text-slate-600 whitespace-pre-wrap leading-relaxed bg-slate-50 rounded p-2">
                             {step.message_draft}
                           </p>
                         </div>
@@ -834,8 +836,8 @@ export function LeadDetailDrawer({
                   {/* Key Talking Points */}
                   {plan.key_talking_points_json.length > 0 && (
                     <Card className="p-4 space-y-2">
-                      <h3 className="text-xs font-semibold text-zinc-900">核心沟通切入点</h3>
-                      <ul className="space-y-1.5 text-xs text-zinc-700 list-disc pl-4">
+                      <h3 className="text-xs font-semibold text-slate-900">核心沟通切入点</h3>
+                      <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
                         {plan.key_talking_points_json.map((pt, i) => (
                           <li key={i}>{pt}</li>
                         ))}
@@ -857,33 +859,33 @@ export function LeadDetailDrawer({
             return (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-zinc-900">邮件跟进记录与客户回复历史</h3>
+                  <h3 className="text-xs font-semibold text-slate-900">邮件跟进记录与客户回复历史</h3>
                   <Badge variant={isHighIntentForEsign ? "success" : "neutral"}>
                     当前阶段：{currentLead.status}
                   </Badge>
                 </div>
 
                 {loadingHistory ? (
-                  <div className="text-xs text-zinc-400 py-6 text-center">加载历史记录中...</div>
+                  <div className="text-xs text-slate-400 py-6 text-center">加载历史记录中...</div>
                 ) : (
                   <>
                     <Card className="p-4 space-y-2">
-                      <div className="text-xs font-medium text-zinc-800">
+                      <div className="text-xs font-medium text-slate-800">
                         发信记录（{history?.email_logs.length || 0}）
                       </div>
                       {!history || history.email_logs.length === 0 ? (
-                        <p className="text-[11px] text-zinc-400">暂无发信队列或已发送记录。</p>
+                        <p className="text-[11px] text-slate-400">暂无发信队列或已发送记录。</p>
                       ) : (
                         <div className="space-y-2">
                           {history.email_logs.map((log) => (
-                            <div key={log.id} className="rounded border border-zinc-200 p-2.5 text-xs">
+                            <div key={log.id} className="rounded border border-slate-200 p-2.5 text-xs">
                               <div className="flex items-center justify-between">
-                                <span className="font-medium text-zinc-900">{log.subject}</span>
+                                <span className="font-medium text-slate-900">{log.subject}</span>
                                 <Badge variant={log.status === "SENT" ? "success" : "info"}>
                                   {log.status}
                                 </Badge>
                               </div>
-                              <div className="text-[10px] text-zinc-500 mt-0.5">
+                              <div className="text-[10px] text-slate-500 mt-0.5">
                                 收件人：{log.recipient_email} · 排期：{new Date(log.scheduled_at).toLocaleString()}
                               </div>
                             </div>
@@ -893,22 +895,22 @@ export function LeadDetailDrawer({
                     </Card>
 
                     <Card className="p-4 space-y-2">
-                      <div className="text-xs font-medium text-zinc-800">
+                      <div className="text-xs font-medium text-slate-800">
                         客户回信摘要（{history?.replies.length || 0}）
                       </div>
                       {!history || history.replies.length === 0 ? (
-                        <p className="text-[11px] text-zinc-400">暂无客户回复记录。</p>
+                        <p className="text-[11px] text-slate-400">暂无客户回复记录。</p>
                       ) : (
                         <div className="space-y-2">
                           {history.replies.map((r) => (
-                            <div key={r.id} className="rounded border border-zinc-200 p-2.5 text-xs space-y-1">
+                            <div key={r.id} className="rounded border border-slate-200 p-2.5 text-xs space-y-1">
                               <div className="flex items-center justify-between">
-                                <span className="font-medium text-zinc-900">{r.subject}</span>
+                                <span className="font-medium text-slate-900">{r.subject}</span>
                                 <Badge variant={r.ai_category === "INTERESTED" ? "success" : "neutral"}>
                                   {r.ai_category}
                                 </Badge>
                               </div>
-                              {r.ai_summary && <p className="text-[11px] text-zinc-600">{r.ai_summary}</p>}
+                              {r.ai_summary && <p className="text-[11px] text-slate-600">{r.ai_summary}</p>}
                             </div>
                           ))}
                         </div>
@@ -917,17 +919,17 @@ export function LeadDetailDrawer({
 
                     {history && history.esign_documents.length > 0 && (
                       <Card className="p-4 space-y-2">
-                        <div className="text-xs font-medium text-zinc-800">
+                        <div className="text-xs font-medium text-slate-800">
                           电子签署与 PI 单据（{history.esign_documents.length}）
                         </div>
                         <div className="space-y-2">
                           {history.esign_documents.map((doc) => (
-                            <div key={doc.id} className="flex items-center justify-between rounded border border-zinc-200 p-2.5 text-xs">
+                            <div key={doc.id} className="flex items-center justify-between rounded border border-slate-200 p-2.5 text-xs">
                               <div>
-                                <div className="font-medium text-zinc-900">
+                                <div className="font-medium text-slate-900">
                                   {doc.document_number} · {doc.currency} {doc.total_amount.toFixed(2)}
                                 </div>
-                                <div className="text-[10px] text-zinc-500">{doc.doc_type}</div>
+                                <div className="text-[10px] text-slate-500">{doc.doc_type}</div>
                               </div>
                               <Badge variant={doc.status === "COMPLETED" ? "success" : "info"}>
                                 {doc.status}
@@ -940,28 +942,28 @@ export function LeadDetailDrawer({
 
                     {/* P2 E-Sign Relegated: optional collapsed disclosure ONLY for high-intent leads */}
                     {isHighIntentForEsign && (
-                      <Card className="p-3.5 border-dashed border-zinc-300 bg-zinc-50/70">
-                        <button
+                      <Card className="p-3.5 border-dashed border-slate-300 bg-slate-50/70">
+                        <Press
                           type="button"
                           onClick={() => setEsignSectionOpen((prev) => !prev)}
                           className="w-full flex items-center justify-between text-left"
                         >
                           <div className="flex items-center gap-2">
                             {esignSectionOpen ? (
-                              <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                              <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                              <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
                             )}
-                            <FileSignature className="h-3.5 w-3.5 text-zinc-600" />
-                            <span className="text-xs font-medium text-zinc-800">
+                            <FileSignature className="h-3.5 w-3.5 text-slate-600" />
+                            <span className="text-xs font-medium text-slate-800">
                               进阶签单操作：发起样品协议 / PI 电子签单（可选）
                             </span>
                           </div>
                           <Badge variant="info">高意向可用</Badge>
-                        </button>
+                        </Press>
                         {esignSectionOpen && (
-                          <div className="mt-3 pt-3 border-t border-zinc-200 flex items-center justify-between gap-3">
-                            <p className="text-[11px] text-zinc-500 leading-relaxed">
+                          <div className="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
+                            <p className="text-[11px] text-slate-500 leading-relaxed">
                               该客户已进入回复或需求调研阶段，可按需生成样品确认单或正式 PI 供在线签署。
                             </p>
                             <Button
@@ -982,10 +984,10 @@ export function LeadDetailDrawer({
               </div>
             );
           })()}
+          </Swap>
         </div>
-      </div>
 
-      {esignOpen && (
+      <AnimatePresence>{esignOpen && (
         <IssueEsignModal
           open={esignOpen}
           leadId={currentLead.id}
@@ -999,7 +1001,7 @@ export function LeadDetailDrawer({
             }
           }}
         />
-      )}
-    </div>
+      )}</AnimatePresence>
+    </Sheet>
   );
 }

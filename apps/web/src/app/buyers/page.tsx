@@ -1,5 +1,20 @@
 "use client";
-import { useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { Press, Swap, Cascade } from "@/components/ui/motion";
+import { AccessPanel } from "@/components/AccessPanel";
+import { Brand } from "@/components/ui/Brand";
+import { CountUp, SpotlightCard } from "@/components/ui/metrics";
+import {
+  Building2,
+  BadgeCheck,
+  CalendarClock,
+  Database,
+  ArrowLeft,
+  RefreshCw,
+  LogOut,
+} from "lucide-react";
+import Link from "next/link";
+import { useRef, useState } from "react";
 import { Account, Board, Call, Detail, Run, save, money, stage } from "./types";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { ImportPanel } from "./ImportPanel";
@@ -10,7 +25,7 @@ function pct(x: number | null) {
   return x === null ? "待标注" : Math.round(x * 100) + "%";
 }
 export default function Buyers() {
-  const [token, setToken] = useState("");
+  const token = useRef("");
   const [board, setBoard] = useState<Board>();
   const [task, setTask] = useState("");
   const [tab, setTab] = useState("客户");
@@ -23,7 +38,7 @@ export default function Buyers() {
       method: method || (body ? "POST" : "GET"),
       cache: "no-store",
       headers: {
-        Authorization: "Bearer " + token,
+        Authorization: "Bearer " + token.current,
         "Content-Type": "application/json",
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -92,114 +107,123 @@ export default function Buyers() {
       await load();
     });
   }
+  if (!board)
+    return (
+      <AccessPanel
+        buyer
+        busy={busy}
+        error={error}
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          token.current = String(
+            new FormData(ev.currentTarget).get("token") || "",
+          ).trim();
+          run(async () => {
+            const initial = await load("");
+            if (
+              initial.member.role === "admin" &&
+              (!initial.accounts.length ||
+                new URLSearchParams(location.search).has("task"))
+            )
+              setTab("自动发现");
+          });
+        }}
+      />
+    );
   return (
     <main className={styles.studio}>
-      <fieldset disabled={busy} className="space-y-4 min-w-0">
-        <header className="flex flex-wrap justify-between items-center gap-3">
-          <div>
-            <div className="text-teal-700 text-xs font-semibold tracking-widest">
-              BUYER STUDIO
-            </div>
-            <h1 className="text-2xl font-semibold">买家工作台</h1>
-          </div>
-          {board && (
-            <div className="flex flex-wrap items-center gap-2">
+      <fieldset disabled={busy} className="min-w-0">
+        <header className="buyer-top">
+          <Brand />
+          <Link href="/">
+            <ArrowLeft size={15} />
+            返回获客工作台
+          </Link>
+          <div className="flex items-center gap-2">
+            <span>
               {board.member.workspace} / {board.member.user} ·{" "}
               {board.member.role}
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await load(task, selected?.a.id);
-                  })
-                }
-              >
-                刷新
-              </button>
-              <button onClick={() => window.location.reload()}>退出</button>
+            </span>
+            <Press
+              aria-label="刷新"
+              onClick={() =>
+                run(async () => {
+                  await load(task, selected?.a.id);
+                })
+              }
+            >
+              <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
+              刷新
+            </Press>
+            <Press onClick={() => window.location.reload()}>
+              <LogOut size={15} />
+              退出
+            </Press>
+          </div>
+        </header>
+        <Cascade sequence="buyer" className="buyer-page space-y-5">
+          <div data-enter>
+            <h1>买家工作台</h1>
+            <p>从企业发现到采购分析，跟进你的重点买家。</p>
+          </div>
+          {(error || busy) && (
+            <div role={busy ? "status" : "alert"} className="buyer-notice">
+              {busy ? (
+                "正在处理，请稍候…"
+              ) : (
+                <>
+                  {error}
+                  <Press onClick={() => setError("")}>关闭</Press>
+                </>
+              )}
             </div>
           )}
-        </header>
-        {(error || busy) && (
-          <div
-            role="status"
-            className="sticky top-2 z-10 rounded-lg border bg-white p-3 text-rose-800 shadow-sm"
-          >
-            {busy ? "正在处理，请稍候…" : error}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              ["可见企业", board.accounts.length],
+              [
+                "高匹配且证据充分",
+                board.accounts.filter((a) => a.priority).length,
+              ],
+              ["到期待办", board.due.length],
+              [
+                "累计导入 · " + board.plan.tier,
+                board.plan.used + " / " + board.plan.cap,
+              ],
+            ].map(([title, value], i) => {
+              const Icon = [Building2, BadgeCheck, CalendarClock, Database][i];
+              return (
+                <SpotlightCard key={title}>
+                  <div className="metric-top">
+                    {title}
+                    <Icon size={19} />
+                  </div>
+                  <strong>
+                    {typeof value === "number" ? <CountUp to={value} /> : value}
+                  </strong>
+                </SpotlightCard>
+              );
+            })}
           </div>
-        )}
-        {!board ? (
-          <section className="max-w-xl mx-auto mt-12">
-            <h2>连接工作区</h2>
-            <p>用授权名录筛选买家，记录样品和询价，再按商品版本出具报价。</p>
-            <form
-              className="flex gap-2 my-4"
-              onSubmit={(ev) => {
-                ev.preventDefault();
-                run(async () => {
-                  const initial = await load("");
-                  if (
-                    initial.member.role === "admin" &&
-                    (!initial.accounts.length ||
-                      new URLSearchParams(location.search).has("task"))
-                  )
-                    setTab("自动发现");
-                });
-              }}
-            >
-              <input
-                aria-label="访问令牌"
-                type="password"
-                autoComplete="off"
-                placeholder="个人访问令牌"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                required
-              />
-              <button data-primary>进入工作台</button>
-            </form>
-            <p>
-              令牌仅保存在当前页面内存。首次部署请按仓库 docs/buyers.md 配置
-              BUYER_MEMBERS 并升级数据库。
-            </p>
-          </section>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              {[
-                ["可见企业", board.accounts.length],
-                [
-                  "高匹配且证据充分",
-                  board.accounts.filter((a) => a.priority).length,
-                ],
-                ["到期待办", board.due.length],
-                [
-                  "累计导入 · " + board.plan.tier,
-                  board.plan.used + " / " + board.plan.cap,
-                ],
-              ].map(([title, value]) => (
-                <section key={title}>
-                  <p>{title}</p>
-                  <strong className="text-2xl tabular-nums">{value}</strong>
-                </section>
-              ))}
-            </div>
-            <nav className="flex gap-2 flex-wrap">
-              {[
-                "客户",
-                ...(admin ? ["自动发现"] : []),
-                ...(write ? ["导入"] : []),
-                "观察",
-                "质量与费用",
-              ].map((v) => (
-                <button
-                  key={v}
-                  data-primary={tab === v || undefined}
-                  onClick={() => change(v)}
-                >
-                  {v}
-                </button>
-              ))}
-            </nav>
+          <nav aria-label="买家工作台" className="buyer-tabs">
+            {[
+              "客户",
+              ...(admin ? ["自动发现"] : []),
+              ...(write ? ["导入"] : []),
+              "观察",
+              "质量与费用",
+            ].map((v) => (
+              <Press
+                key={v}
+                indicator="buyer-tab"
+                selected={tab === v}
+                onClick={() => change(v)}
+              >
+                {v}
+              </Press>
+            ))}
+          </nav>
+          <Swap id={tab} className="space-y-4">
             {admin && tab === "自动发现" && (
               <DiscoveryPanel
                 board={board}
@@ -263,7 +287,7 @@ export default function Buyers() {
                   <section>
                     <h2>今日及逾期待办</h2>
                     {board.due.map((d) => (
-                      <button
+                      <Press
                         key={d.account}
                         onClick={() =>
                           run(async () => {
@@ -272,7 +296,7 @@ export default function Buyers() {
                         }
                       >
                         {d.name} · {d.next_action} · {d.due}
-                      </button>
+                      </Press>
                     ))}
                   </section>
                 )}
@@ -288,7 +312,7 @@ export default function Buyers() {
                         onChange={(e) => setFilter(e.target.value)}
                       />
                       {admin && task && !!rows.length && (
-                        <button
+                        <Press
                           onClick={() =>
                             run(async () => {
                               const result = await call("/export", {
@@ -304,7 +328,7 @@ export default function Buyers() {
                           }
                         >
                           授权导出
-                        </button>
+                        </Press>
                       )}
                     </div>
                     {!rows.length && (
@@ -316,38 +340,44 @@ export default function Buyers() {
                         </h2>
                         <p>选择一个市场和一款商品，先检验来源和采购角色。</p>
                         {write && (
-                          <button data-primary onClick={() => change("导入")}>
+                          <Press data-primary onClick={() => change("导入")}>
                             导入买家
-                          </button>
+                          </Press>
                         )}
                       </div>
                     )}
-                    {rows.map((a) => (
-                      <button
-                        className={styles.row}
-                        key={a.id}
-                        aria-pressed={selected?.a.id === a.id}
-                        onClick={() => run(() => openAccount(a))}
-                      >
-                        <span className="break-words min-w-0">
-                          <b>{a.name}</b> · {a.market} · {a.role}
-                          <small className="block text-zinc-500">
-                            {a.sku} · {stage[a.stage]} · {stage[a.label]}　
-                            {a.observed}
-                          </small>
-                        </span>
-                        <span className="text-right text-teal-800">
-                          {a.priority ? "S · " : ""}
-                          {a.fit} 分
-                          <small className="block">
-                            证据 {pct(a.confidence)}
-                          </small>
-                        </span>
-                      </button>
-                    ))}
+                    <AnimatePresence>
+                      {rows.map((a, index) => (
+                        <Press
+                          className={styles.row}
+                          order={index}
+                          key={a.id}
+                          aria-pressed={selected?.a.id === a.id}
+                          onClick={() => run(() => openAccount(a))}
+                        >
+                          <span className="break-words min-w-0">
+                            <b>{a.name}</b> · {a.market} · {a.role}
+                            <small className="block text-slate-500">
+                              {a.sku} · {stage[a.stage]} · {stage[a.label]}　
+                              {a.observed}
+                            </small>
+                          </span>
+                          <span className="text-right text-blue-800">
+                            {a.priority ? "S · " : ""}
+                            {a.fit} 分
+                            <small className="block">
+                              证据 {pct(a.confidence)}
+                            </small>
+                          </span>
+                        </Press>
+                      ))}
+                    </AnimatePresence>
                   </section>
                   {selected && (
-                    <div className="lg:col-span-3 min-w-0">
+                    <Swap
+                      id={selected.a.id + selected.a.task}
+                      className="lg:col-span-3 min-w-0"
+                    >
                       <AccountPanel
                         key={selected.a.id + selected.a.task + selected.a.label}
                         visit={async (id, batch) => {
@@ -363,7 +393,7 @@ export default function Buyers() {
                           await load(task, removed ? "" : selected.a.id);
                         }}
                       />
-                    </div>
+                    </Swap>
                   )}
                 </div>
               </>
@@ -390,7 +420,7 @@ export default function Buyers() {
                       ))}
                     </select>
                     <input name="keyword" placeholder="企业名或品类" />
-                    <button data-primary>保存搜索</button>
+                    <Press data-primary>保存搜索</Press>
                   </form>
                 )}
                 {board.watches.map((w) => (
@@ -403,7 +433,7 @@ export default function Buyers() {
                       w.account.slice(0, 8)}
                     {write && (
                       <>
-                        <button
+                        <Press
                           onClick={() =>
                             mutate(
                               "/watch/" + w.id + "?enabled=" + !w.enabled,
@@ -413,21 +443,21 @@ export default function Buyers() {
                           }
                         >
                           {w.enabled ? "关闭" : "启用"}
-                        </button>
-                        <button
+                        </Press>
+                        <Press
                           onClick={() =>
                             mutate("/watch/" + w.id, undefined, "DELETE")
                           }
                         >
                           删除
-                        </button>
+                        </Press>
                       </>
                     )}
                   </div>
                 ))}
                 <h2>变更提醒</h2>
                 {board.alerts.map((x) => (
-                  <button
+                  <Press
                     key={x.id}
                     onClick={() =>
                       run(async () => {
@@ -437,7 +467,7 @@ export default function Buyers() {
                     }
                   >
                     {x.source} · {x.observed} · 查看企业
-                  </button>
+                  </Press>
                 ))}
               </section>
             )}
@@ -459,7 +489,7 @@ export default function Buyers() {
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {board.calibration.map((x) => (
-                    <div className="bg-zinc-50 rounded-md p-3" key={x.band}>
+                    <div className="bg-slate-50 rounded-md p-3" key={x.band}>
                       {x.band} 分 · {pct(x.precision)}
                       <p>
                         匹配 {x.positive} / 已核 {x.n}
@@ -495,7 +525,7 @@ export default function Buyers() {
                         min={1}
                         placeholder="实收人民币分"
                       />
-                      <button>登记已收款</button>
+                      <Press>登记已收款</Press>
                     </form>
                     {board.ledger
                       .slice()
@@ -513,8 +543,8 @@ export default function Buyers() {
                 )}
               </section>
             )}
-          </>
-        )}
+          </Swap>
+        </Cascade>
       </fieldset>
     </main>
   );
