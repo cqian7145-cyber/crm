@@ -1,6 +1,6 @@
 # Phase 0 工程加固与验收手册
 
-适用于 `feat/phase-0-hardening`，基于买家工作台 Sprint 1–3 的 `6257a29`。数据库目标版本为 `20270101_0015`。旧版单用户工作台和团队买家工作台分别鉴权。合并前先在测试库验收。
+适用于 `feat/buyer-discovery-intelligence`，基于买家工作台 Sprint 1–3 的 `6257a29`。数据库目标版本为 `20270101_0016`。旧版单用户工作台和团队买家工作台分别鉴权。合并前先在测试库验收。
 
 ## Windows 首次启动
 
@@ -8,7 +8,7 @@
 
 ```powershell
 git fetch origin
-git switch feat/phase-0-hardening
+git switch feat/buyer-discovery-intelligence
 git pull --ff-only
 python scripts/phase0_setup.py
 if ($LASTEXITCODE -ne 0) { throw "请检查现有配置" }
@@ -38,8 +38,8 @@ docker compose --profile full ps
 
 - 先停写并做加密备份，记录旧版本、应用密钥和数据库账号。备份与密钥分开保管。先在隔离副本恢复并验证。现有 .env 要核对旧的 ENABLE_DEV_ENDPOINTS、IGNORE_TIMEZONE_WINDOW、邮件与渠道开关，不要让它们沿用不安全值。
 - 原来使用自定义 APP_SECRET_KEY 时必须沿用。若曾用内置默认密钥保存模型或采集服务密钥，切换后需要在设置页重新录入这些密钥。既有邮件密码由 0014 加密。迁移和所有读写密文的服务必须使用同一把新密钥。单独替换密钥会导致解密失败。
-- 0014 新建任务和操作记录表，新增模拟与不确定状态，旧 LIVE 降为 LIVE_DISCOVERY，历史线索默认 UNVERIFIED。0015 增加请求幂等键和研究证据。老版本进程中的任务没有新的队列记录，升级前应等它们结束，未完成的任务逐项核对后再重试。
-- 迁移后运行 `docker compose --profile full run --rm --no-deps api python -m alembic -c packages/core/alembic.ini current`。预期为 20270101_0015。旧配置需重新做连接检查。真实发信继续关闭。
+- 0014 新建任务和操作记录表，新增模拟与不确定状态，旧 LIVE 降为 LIVE_DISCOVERY，历史线索默认 UNVERIFIED。0015 增加请求幂等键和研究证据。0016 增加买家搜索计划与运行摘要。老版本进程中的任务没有新的队列记录，升级前应等它们结束，未完成的任务逐项核对后再重试。
+- 迁移后运行 `docker compose --profile full run --rm --no-deps api python -m alembic -c packages/core/alembic.ini current`。预期为 20270101_0016。旧配置需重新做连接检查。真实发信继续关闭。
 - 回退首选恢复完整备份并切回匹配版本。测试矩阵会在空白隔离库回退到 0013，该操作会解密邮件凭据、丢弃任务和操作记录，并把新状态折叠为已取消或已丢弃。不要在业务库直接执行回退。
 
 ## 验收索引

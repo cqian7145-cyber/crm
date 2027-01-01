@@ -1,15 +1,17 @@
 """Authenticated buyer discovery, research, CRM bridge and relationship routes."""
 
-from typing import Annotated
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from fastapi import Depends
 
 from . import analysis, bridge, discovery, network
 from .connectors import Search
 from .quotes import router
-from .research import Form
-from .router import match_info
-from .store import Store, session
+from .research import Batch, Form, Observation, collect, domain
+from .router import blocked, match_info
+from .store import Store, digest, now, require, session
 
 Workspace = Annotated[Store, Depends(session)]
 
@@ -81,3 +83,60 @@ def sync(aid: str, body: Sync, s: Workspace):
         data.get("stage", "research"),
         data.get("due"),
     )
+
+
+class Supplement(Form):
+    task: str
+    authorized: Literal[True]
+    reference: str = Field(min_length=3)
+    url: str = Field(min_length=8)
+    email: str = Field(default="", pattern=r"^$|^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    category: str = ""
+    role: Literal["importer", "distributor", "hq", "school", "store", "unknown"] = (
+        "unknown"
+    )
+
+
+@router.post("/accounts/{aid}/supplement")
+def supplement(aid: str, body: Supplement, s: Workspace):
+    """A new, non-exportable observation keeps the original source and approvals intact."""
+    a = s.get("account", aid)
+    t, _, e = match_info(s, aid, body.task)
+    require(not blocked(s, a), "已拒绝或禁止跟进", 403)
+    require(
+        domain(body.url) and "\\u0000" not in body.model_dump_json(),
+        "请检查网址和输入字符",
+        422,
+    )
+    market = a["data"]["market"]
+    obs = Observation(
+        name=a["data"]["name"],
+        observed=now().date(),
+        url=body.url,
+        email=body.email,
+        category=body.category,
+        role=body.role,
+    )
+    row = dict(
+        **obs.model_dump(mode="json"),
+        market=market,
+        source="人工核实",
+        kind="supplement",
+        origin=e["id"],
+    )
+    batch = Batch(
+        request_id=digest("supplement", aid, body.model_dump(), row["observed"]),
+        source=row["source"],
+        market=market,
+        license_ref=body.reference,
+        product=t["product"],
+        authorized=True,
+        cost=0,
+        budget=0,
+    )
+    prepared = digest("supplement", body.reference), [(a["identity"], row)]
+    preview = collect(s, batch, prepared=prepared, commit=False)
+    if preview.get("replay"):
+        return preview
+    batch.preview_hash = preview["hash"]
+    return collect(s, batch, prepared=prepared)

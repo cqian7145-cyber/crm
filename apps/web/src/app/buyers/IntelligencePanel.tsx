@@ -215,6 +215,69 @@ export function IntelligencePanel({
       ) : (
         <>
           {write && (
+            <details>
+              <summary>补充已核实的官网与业务联系方式</summary>
+              <form
+                className="space-y-3"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  const values = Object.fromEntries(
+                    new FormData(ev.currentTarget),
+                  );
+                  run(async () => {
+                    const res = await call<{ task: string }>(
+                      path + "/supplement",
+                      { ...values, task: a.task, authorized: true },
+                    );
+                    await visit(a.id, res.task);
+                  });
+                }}
+              >
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <label>
+                    企业官网
+                    <input
+                      type="url"
+                      name="url"
+                      required
+                      defaultValue={d.evidence.url}
+                    />
+                  </label>
+                  <label>
+                    企业业务邮箱（选填）
+                    <input type="email" name="email" />
+                  </label>
+                  <label>
+                    已核实经营品类
+                    <input name="category" />
+                  </label>
+                  <label>
+                    采购角色
+                    <select name="role">
+                      <option value="unknown">未知</option>
+                      <option value="importer">进口商</option>
+                      <option value="distributor">经销商</option>
+                      <option value="store">门店</option>
+                      <option value="school">学校</option>
+                      <option value="hq">总部</option>
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  来源与使用依据
+                  <input required name="reference" minLength={3} />
+                </label>
+                <label>
+                  <input required type="checkbox" />
+                  已核实主体和资料保存授权。新增一条证据，联系许可仍需单独确认。
+                </label>
+                <div>
+                  <button>保存并切换到新证据</button>
+                </div>
+              </form>
+            </details>
+          )}
+          {write && (
             <form
               className="flex flex-wrap gap-3 items-center my-3"
               onSubmit={(ev) => {

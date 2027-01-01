@@ -1,29 +1,47 @@
-# 买家工作台 · Sprint 1–3 试点指南
+# 买家工作台 · 自动发现与企业研究指南
 
 入口为 `/buyers`。此页独立登录，原工作台、任务事件、来源失败及重试入口保留。新库不会自动复制演示线索。这里的报价、收款登记和客户状态都需要人确认。
 
-## 1. 在 Windows 上启动本地试点
+## 1. 在 Windows 上从公开数据开始
 
-先按 [Phase 0 启动手册](phase0.md) 备份旧库，核对加密密钥及容器。CRM_OPERATOR_TOKEN 用于原工作台，和下面的团队令牌分开保存。团队签署还受全局暂停和正式模式策略约束。
-
-先备份现有数据库。以下命令在仓库根目录的 PowerShell 运行，需要 Docker Compose、Python 和未被占用的端口。已有 .env 时保留原配置。确保其中 DATABASE_URL 指向容器内的 postgres 服务，账号、端口与现有部署匹配。
+只做研究可独立启用买家工作区，无需 SMTP 或付费模型。首次运行前阅读 [Phase 0 启动与备份](phase0.md)、[ACRA 数据集](https://data.gov.sg/datasets/d_3f960c10fed6145404ca7b821f263b87/view) 和 [GeBIZ 数据集](https://data.gov.sg/datasets/d_acde1106003906a75c3fa052592f2fcb/view) 的使用条款，确认可以将数据用于本次研究。下面的命令适用于本地单人首次试点，在仓库根目录的 PowerShell 执行，需要 Python 和 Docker Compose。升级前备份数据库，保留原密钥。
 
 ```powershell
-python scripts/phase0_setup.py
-$env:API_PORT = "8010"
-$token = python -c "import secrets; print(secrets.token_urlsafe(32))"
-$members = @{}
-$members[$token] = @{ workspace = 'pilot'; user = 'owner'; role = 'admin' }
-$env:BUYER_MEMBERS = ConvertTo-Json -InputObject $members -Compress
+python scripts/phase0_setup.py --buyer-sg
+if ($LASTEXITCODE) { throw '已有配置请按下文手动合并，勿覆盖' }
+$env:API_PORT = '8010'
 docker compose --profile full up -d --wait postgres redis
-docker compose --profile full build api web
+docker compose --profile full build api web acquisition-worker
 docker compose --profile full run --rm --no-deps api python -m alembic -c packages/core/alembic.ini upgrade head
-docker compose --profile full up -d api web acquisition-worker
-Set-Clipboard -Value $token
+if ($LASTEXITCODE) { throw '请先排查迁移日志' }
+docker compose --profile full up -d --wait api web acquisition-worker
+$line = (Get-Content .env | Where-Object { $_ -match '^BUYER_MEMBERS=' })
+$members = ($line -split '=',2)[1].Trim("'") | ConvertFrom-Json
+Set-Clipboard -Value ($members.PSObject.Properties.Name | Select-Object -First 1)
 Start-Process 'http://localhost:3000/buyers'
 ```
 
-粘贴剪贴板中的个人令牌后进入。环境变量只在当前终端生效，重新生成会使旧令牌在重建容器后失效。长期使用请由管理员在私有配置中保管映射，每人一个随机令牌，不提交到仓库，不在日志中输出。已部署用户需重新构建 web 以生效容器内部 API 地址。回滚先备份并停止新版本写入，回退 0013 会删除全部 buyer_* 表，旧表不做回填。
+粘贴剪贴板中的个人令牌。使用后清理剪贴板。买家令牌与旧 CRM 的 CRM_OPERATOR_TOKEN 分开，均应保存在本地私有配置中。浏览器刷新后需要重新登录。初始化只写入 pilot 管理员与两个新加坡公开来源的 30 天研究配置，不发起查询。不要将 .env 提交到仓库。再次启动跳过初始化步骤。使用旧库时确认 DATABASE_URL 指向容器内的 postgres 服务。
+
+1. 在「自动发现」选择 ACRA，关键词输入 NAIL，市场 SG，先取 5 条。填写自己的商品、真实规格、起订量、产能和单价，单价以最小货币单位计。点击「立即搜索并保存」再查看本批客户。企业在册只证明主体登记，不能据此判断进口角色、门店数量或采购意向。
+2. 切到 GeBIZ，按招标描述检索，例如 furniture。采购机构作为买家，供应商作为关系节点。企业详情可查授标日期、招标编号、金额和数据集出处。历史授标并不表示仍在招标。数据来源为新加坡 ACRA 和财政部，经 data.gov.sg 提供。
+3. 如需每天运行，勾选自动继续。每次执行请求一页，按工作区额度每轮最多新增 30 条观察。重复内容不计入本轮导入，已处理完的页面向后翻，新加坡最多轮询前 10 页，Serper 前 3 页，之后回到第一页。每日计划在本轮结束 24 小时后到期，依赖 acquisition-worker 运行。异常会记录在最近十轮内，故障中断的任务 3 分钟后可恢复。删除计划只清除该搜索和执行摘要，保留已保存的企业。已发出的请求可能已被计费。
+4. 选择企业后可生成本地报告，查看证据、需求缺口和建议动作。可在「补充已核实的官网与业务联系方式」登记来源，新增一个不可导出的观察批次并保留原证据。联系许可须单独核实。导入的意向按声明展示，过去 90 天内同任务的人工反馈才标为近期记录。新证据、反馈、人工匹配结论或 UTC 日期变化后需要重新生成。
+5. 「相似买家与采购图谱」展示至多 5 家可见候选。品类、规格、共同供应商或名称词重合至少满足一项，再考虑市场、采购角色和规模。分数为启发式相似度，最高 100。名称重合属于弱线索。图谱只绘制有记录号的历史采购，每家最多 8 条。供应商按名称归并，同名实体须复核。
+
+### 已有部署和付费来源
+
+已有成员、工作区或来源授权的部署使用 `python scripts/phase0_setup.py` 保留配置。将工作区 ID 加入 `BUYER_DISCOVERY_WORKSPACES`（英文逗号分隔），在原有 `CRM_SOURCE_GRANTS` JSON 中按需合并以下键，使用实际核准的凭证和到期日。运行上面的迁移与容器重建命令。旧终端的同名环境变量会覆盖 .env。
+
+```dotenv
+BUYER_DISCOVERY_WORKSPACES=pilot
+CRM_SOURCE_GRANTS='{"sg_acra":{"reference":"Singapore Open Data Licence / ACRA","research":true,"until":"2027-01-31"},"sg_gebiz":{"reference":"Singapore Open Data Licence / GeBIZ","research":true,"until":"2027-01-31"}}'
+```
+
+- 工作区管理员可开启真实查询。这里有独立的研究开关，即使原 CRM 保持 DEMO 也会查询真实来源。CRM_KILL_SWITCH=true 会阻止新的自动发现与外部研究。来源授权到期后要重新核实。可选 DATA_GOV_SG_KEY。Serper 需 serper_places 授权及 SERPER_API_KEY，支持 SG、MY 和可选 HK。搜索地域属于查询条件，入库后核对实际地址。来源不返回结果时系统不会填充演示数据。
+- 官网研究需 company_website 授权。外部分析需 buyer_ai 授权和下文的 BUYER_AI 配置。勾选后，当前企业的名称、选定业务字段、商品品类、规格、起订量和供货上限会发往模型。如同时勾选官网，还会发送截取并做基础脱敏的网页文本。脱敏不能保证消除所有个人信息，先核实处理授权。模型必须逐字引用输入证据，结论作为待核实假设，服务异常或引用校验失败时显示本地结果。外部费用以服务商账单为准，工作台账本不会自动扣算。
+- 单人部署可将 BUYER_LEGACY_WORKSPACE 设为唯一工作区 ID。旧版「客户发现」选择已完成或部分完成的真实任务，点「关联买家工作台」。也可从「自动发现」选择旧任务。仅接收来源授权仍匹配且研究来源为 LIVE 的线索。核实市场和商品再确认导入。管理员可打开原线索、手动同步匹配结论、阶段和待办日期到原备注。拒绝跟进会将已关联的原线索设为 DISQUALIFIED。旧库已拒绝的记录不会参与推荐。跨库权限隔离要求见下文。
+- 只读连通性检查可在安装锁定依赖后运行 `$env:PYTHONPATH='packages/core;services/api'` 和 `python scripts/buyer_source_probe.py`。该脚本直接发起两个固定公开查询，不读取客户名单，不写入数据库。回退到 0015 将删除计划与运行记录。回退到 0013 以下会删除整个买家工作区，务必先备份。
 
 **共用部署边界**　上面的本地试点命令启动原有单用户 API。多人环境请将 API 启动入口改为 `uvicorn api.buyers.app:app --host 0.0.0.0 --port 8000`，只向前端开放该服务，关闭旧库导入，仅暴露 /buyers、页面静态资源和 /api/buyers，启用 HTTPS，限制内部数据库端口。旧 /api 路由没有随本次改造获得多租户隔离。正式开放前还要做权限和隐私复核、密钥轮换、数据保留与删除演练。
 
@@ -49,16 +67,16 @@ Example Lab,2026-12-02,https://lab.example,East,importer,TEST-SG-01,nail lamp,4,
 - role 为 importer、distributor、hq、school、store、unknown。intent 为 unknown、positive、inquiry、sample。category 可用竖线分隔多个品类。outlets、need 为正整数。评分为品类 30、采购角色最多 25、交付 15、至少 3 个网点 15、规格和供货数量吻合 15。证据完整度按五项计算，90 天后乘 0.7，365 天后乘 0.35。Fit ≥90 且证据 ≥0.8 才显示 S。意向和联系方式不加分。优先在单一 SKU 批次评估，汇总视图可能混合不同产品。每档至少 20 个人工标签才显示校准比例，不自动重写权重。
 - BUYER_MEMBERS 是 JSON 对象，键为至少 32 字符的随机令牌，值为 workspace、user、role 三字段。工作区和用户 ID 只用字母、数字、下划线、连字符。viewer 只读可见资料，editor 可录入和处理客户，admin 另可登记可导出来源、导出、删除、记账和批准 PI。使用后端工作区过滤与复合外键，写入按工作区事务串行化。无配置返回 503，无效令牌返回 401。
 - BUYER_PLANS 如 `{"pilot":"team"}`。pilot 累计 100 行，team 累计 2000 行。明确建立的新批次会再计入，包括重复观察。按同一 request_id 重试已成功批次不扣两次。单批预算不等于账户余额。
-- BUYER_LEGACY_WORKSPACE 仅可指定一个工作区。其管理员可从首页已结束的真实任务转入基础企业资料，需重新声明来源授权。旧证据最高 0.4，不拷贝联系方式。该工作区会读旧拒绝列表，反向同步未启用，请勿在旧系统另行联系已拒绝客户。旧采集阶段已丢弃的重复行无法从历史任务恢复。
-- BUYER_EXPANSION=1 开放香港美发包及贸易 CSV。香港支持「風筒」「吹風機」「髮梳」等品类别名，马来西亚支持 lampu kuku 等。贸易行另需 trade_ref 和 importer 或 distributor。范围仅限有许可的文件交换，未签约商业数据商。先核查新加坡、马来西亚质量再启用。
+- BUYER_LEGACY_WORKSPACE 仅可指定一个工作区。其管理员可从首页已结束的真实任务转入基础企业资料，需重新声明来源授权。旧证据最高 0.4，不拷贝联系方式。该工作区会读旧拒绝列表，拒绝操作同步到关联线索。旧采集阶段已丢弃的重复行无法从历史任务恢复。
+- BUYER_EXPANSION=1 开放香港美发包及贸易 CSV。香港支持「風筒」「吹風機」「髮梳」等品类别名，马来西亚支持 lampu kuku 等。贸易行另需 trade_ref 和 importer 或 distributor，提供 supplier 后可展示采购关系。范围仅限有许可的文件交换，未签约商业数据商。先核查新加坡、马来西亚质量再启用。
 - BUYER_FOLLOWUPS=1 开启两条条件规则。人工确认适配并登记许可后，询价次日安排报价复核，样品需求三天后安排规格确认，不覆盖现有待办。日期按 UTC 计，预约保留时区。没有后台自动联系。
-- 可选 BUYER_AI_URL（完整兼容 chat completions 的 HTTPS 地址）、BUYER_AI_KEY、BUYER_AI_MODEL。仅传受控角色与意向，模型仅可从三条问题中选题。未配置或不合规输出回退规则。AI 和签署外部服务账单没有自动对账。
+- 可选 BUYER_AI_URL（完整兼容 chat completions 的 HTTPS 地址）、BUYER_AI_KEY、BUYER_AI_MODEL。沟通草稿仅传受控角色与意向，模型仅可从三条问题中选题。企业研究的授权和传输范围见上文。未配置或不合规输出回退规则。AI 和签署外部服务账单没有自动对账。
 - BUYER_DOCUSEAL_URL 是 HTTPS 服务根地址，BUYER_DOCUSEAL_KEY 必须匹配。仅在用户许可、管理员确认、已核实服务授权与数据处理协议后启用。调用仓库现有 HTML 提交适配器，关闭自动邮件。超时进入待核对状态，先用服务商提交编号核对 PI 编号和签署人，禁止盲目重试。下载 PI 不代表签署完成。真实签署、归档、作废、模板、服务版本和许可仍需在目标部署验收。
 - 浏览器扩展位于 apps/buyer-companion。在 Chromium 扩展管理页加载该目录，手动点图标，核对标题、路径及使用许可后保存本地 CSV。不会读取页面正文、后台爬取或上传。敏感 URL 路径请勿保存。
 
 ## 4. 验收与上线边界
 
-在隔离测试库且 Redis 已运行的环境，安装项目服务与测试依赖，执行 `python -m pytest services/api/tests packages/core/tests -q`。单跑 `services/api/tests/test_buyers.py` 使用内存 SQLite。前端在 apps/web 执行 `npm ci` 和 `npm run build`。
+在隔离测试库且 Redis 已运行的环境，安装项目服务与测试依赖，执行 `python -m pytest services/api/tests packages/core/tests -q`。买家工作台测试含 SQLite 与独立 PostgreSQL 用例。请勿使用生产库测试。前端在 apps/web 执行 `npm ci` 和 `npm run build`。
 
 | 验收对象 | 当前能验证 | 仍需业务实测 |
 |---|---|---|
@@ -67,4 +85,4 @@ Example Lab,2026-12-02,https://lab.example,East,importer,TEST-SG-01,nail lamp,4,
 | 留存与商业化 | 观察、反馈、报价、收款登记与限额 | 真实周留存、首个付费试点、履约与服务成本 |
 | 扩展 | 角色隔离测试、贸易样例、模拟签署状态 | 真实供应商许可与回执、多人隐私审查、PMF、浏览器扩展上机验收 |
 
-试点仅覆盖显式导入和已有真实任务转入。没有承诺实时贸易订阅、复杂工作流设计器、自动扣款、全站多租户或生产电子签章认证。上线前按审计报告另行完成 Sprint 0 发布检查。
+试点覆盖公开检索、可选地点搜索、显式导入和真实任务转入。没有承诺实时贸易订阅、复杂工作流设计器、自动扣款、全站多租户或生产电子签章认证。上线前按审计报告另行完成 Sprint 0 发布检查。

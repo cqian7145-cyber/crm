@@ -614,3 +614,57 @@ def test_postgres_crm_bridge_and_recurring_lease(monkeypatch):
             db.execute(sa.delete(Lead).where(Lead.task_id == tid))
             db.execute(sa.delete(AcquisitionTask).where(AcquisitionTask.id == tid))
             db.commit()
+
+
+def test_supplement_keeps_source_separate(api):
+    task = commit(api, batch())
+    a = api()["accounts"][0]
+    path = "/accounts/" + a["id"]
+    body = dict(
+        task=task,
+        authorized=True,
+        url="https://company.example",
+        email="team@company.example",
+        reference="test-reference",
+    )
+    api(path + "/supplement", body, user="v", code=403)
+    api(path + "/supplement", body, user="b", code=404)
+    new = api(path + "/supplement", body)["task"]
+    assert new != task and api(path + "/supplement", body)["replay"]
+    assert len(api()["accounts"]) == 1
+    detail = api(path + "?task=" + new)
+    assert len(detail["observations"]) == 2 and not detail["opportunity"].get("consent")
+    assert api(path + "?task=" + task)["evidence"]["email"] == "team@lab.example"
+    api("/export", dict(task=new, ids=[a["id"]]), code=403)
+    api(path + "/activity", dict(task=new, event="refused"))
+    api(path + "/supplement", body, code=403)
+
+
+def test_buyer_pilot_setup_never_replaces_grants_or_tokens(
+    tmp_path, monkeypatch, capsys
+):
+    from pathlib import Path
+    import runpy
+
+    init = runpy.run_path(
+        str(Path(__file__).resolve().parents[3] / "scripts" / "phase0_setup.py")
+    )["initialize"]
+    for key in ["CRM_SOURCE_GRANTS", "BUYER_MEMBERS", "BUYER_DISCOVERY_WORKSPACES"]:
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env.example").write_text(
+        "CRM_SOURCE_GRANTS='{}'\nBUYER_MEMBERS=\nKEEP=ok\n"
+    )
+    init(tmp_path, buyer_sg=True)
+    data = (tmp_path / ".env").read_text()
+    env = dict(line.split("=", 1) for line in data.splitlines())
+    token = next(iter(json.loads(env["BUYER_MEMBERS"].strip("'"))))
+    assert len(token) >= 32 and token not in capsys.readouterr().out
+    assert set(json.loads(env["CRM_SOURCE_GRANTS"].strip("'"))) == {
+        "sg_gebiz",
+        "sg_acra",
+    }
+    assert env["KEEP"] == "ok"
+    with pytest.raises(SystemExit):
+        init(tmp_path, buyer_sg=True)
+    init(tmp_path)
+    assert (tmp_path / ".env").read_text() == data
