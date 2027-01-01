@@ -227,12 +227,16 @@ def dispatch_now(
     db: Session = Depends(get_db),
 ):
     """Trigger one dispatch cycle on demand (handy for smoke tests and manual Dry-run demos)."""
+    from b2b_core import policy
+    policy.check_queue(db)
+    live=policy.mode(db)[0]=="LIVE_FULL"
+    policy.require(not live or not dry_run,"Simulations are restricted to DEMO")
     outcomes = run_dispatch_cycle(
         db=db,
         max_batch=max_batch,
         dry_run=dry_run,
-        ignore_timezone_window=ignore_timezone_window,
-        enforce_account_spacing=False,
+        ignore_timezone_window=False if live else ignore_timezone_window,
+        enforce_account_spacing=live,
     )
     return {"processed": len(outcomes), "outcomes": [o.__dict__ for o in outcomes]}
 

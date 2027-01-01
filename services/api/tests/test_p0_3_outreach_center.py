@@ -178,6 +178,12 @@ def test_outreach_review_approve_queue_redline_manual_and_skip(p03_env):
     logs = db.execute(select(EmailLog).where(EmailLog.lead_id == lead_valid.id)).scalars().all()
     assert len(logs) == 2
     assert any("lead_id=" in lg.body_text for lg in logs)
+    duplicate=client.post(f"/api/outreach/plans/{plan_valid.id}/approve-queue",json={})
+    assert duplicate.status_code==403
+    assert len(db.scalars(select(EmailLog).where(EmailLog.lead_id==lead_valid.id)).all())==2
+    url=f"/api/outreach/email-logs/{logs[0].id}/revoke"
+    assert client.post(url).json()["status"]=="CANCELLED"
+    assert client.post(url).status_code==409
 
     # 3. Catch-all lead MUST be blocked from auto-queue (0 rows in email_logs, no 500),
     #    but CAN be marked as manually sent!

@@ -58,7 +58,7 @@ jobs:
           migrate upgrade head
           migrate current
       - name: Offline regression with simulated providers
-        run: python -m pytest -q services/api/tests packages/core/tests --junitxml=results.xml
+        run: python -m pytest -q services/api/tests packages/core/tests services/enricher/tests --junitxml=results.xml
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -88,3 +88,26 @@ jobs:
         working-directory: services/email-verifier
         env:
           MOCK_SMTP_CHECK: "true"
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROFILES: full
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate ephemeral secrets
+        run: |
+          for name in APP_SECRET_KEY CRM_OPERATOR_TOKEN CRM_INTERNAL_TOKEN; do
+            echo "$name=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          done
+      - name: Build and run local DEMO
+        run: |
+          docker compose build api web mailer enricher email-verifier
+          docker compose up -d --wait postgres redis
+          docker compose run --rm --no-deps api python -m alembic -c packages/core/alembic.ini upgrade head
+          docker compose up -d --no-build --wait
+          python scripts/phase0_smoke.py
+          docker compose exec -T api python -c "import httpx; assert httpx.get('http://email-verifier:8081/health').json()['mock_smtp_check'] is True; assert httpx.get('http://enricher:8001/health').is_success"
+          docker compose ps
+      - if: always()
+        run: docker compose down -v

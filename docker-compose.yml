@@ -93,6 +93,7 @@ services:
   # Module 2: Crawl4AI Website Enricher + LLM Icebreaker (Python)
   # ============================================================================
   enricher: &enricher
+    image: crm-enricher:local
     build:
       context: .
       dockerfile: services/enricher/Dockerfile
@@ -121,6 +122,7 @@ services:
   # Core Backend API (FastAPI + Alembic + Typebot Webhook + Task Dispatcher)
   # ============================================================================
   api: &api
+    image: crm-api:local
     build:
       context: .
       dockerfile: services/api/Dockerfile

@@ -488,9 +488,11 @@ def get_outreach_overview(
     """Tab 2 overview: queue status counts, sending account daily quotas, pause flag, and Typebot surveys."""
     sys_cfg = get_or_create_system_settings(db)
 
+    demo=sys_cfg.runtime_mode=="DEMO"
+    visible=select(Lead.id).where(Lead.is_demo.is_(True) if demo else Lead.is_demo.is_(False) & (Lead.research_origin=="LIVE"))
     # Queue counts
     log_rows = db.execute(
-        select(EmailLog.status, func.count(EmailLog.id)).group_by(EmailLog.status)
+        select(EmailLog.status, func.count(EmailLog.id)).where(EmailLog.lead_id.in_(visible)).group_by(EmailLog.status)
     ).all()
     counts = {s.value: 0 for s in EmailLogStatus}
     for st, cnt in log_rows:
@@ -506,6 +508,7 @@ def get_outreach_overview(
     recent_logs = (
         db.execute(
             select(EmailLog)
+            .where(EmailLog.lead_id.in_(visible))
             .options(selectinload(EmailLog.lead))
             .order_by(desc(EmailLog.created_at))
             .limit(limit)
@@ -518,6 +521,7 @@ def get_outreach_overview(
     surveys = (
         db.execute(
             select(SurveyResponse)
+            .where(SurveyResponse.lead_id.in_(visible))
             .options(selectinload(SurveyResponse.lead))
             .order_by(desc(SurveyResponse.submitted_at))
             .limit(50)
@@ -537,6 +541,8 @@ def get_outreach_overview(
             "failed": counts[EmailLogStatus.FAILED.value],
             "cancelled": counts[EmailLogStatus.CANCELLED.value],
             "paused_accounts": paused_error_count,
+            "simulated": counts["SIMULATED"],
+            "unknown": counts["UNKNOWN"],
         },
         "sending_accounts": [
             {
@@ -564,7 +570,9 @@ def get_outreach_overview(
                 "subject": lg.subject,
                 "status": lg.status,
                 "scheduled_at": lg.scheduled_at.isoformat(),
+                "message_id": lg.message_id,
                 "sent_at": lg.sent_at.isoformat() if lg.sent_at else None,
+                "simulated_at": lg.simulated_at.isoformat() if lg.simulated_at else None,
                 "error_message": lg.error_message,
             }
             for lg in recent_logs
@@ -615,3 +623,17 @@ def toggle_outreach_pause(
             else "已恢复自动发信队列调度。"
         ),
     }
+@router.post("/email-logs/{log_id}/revoke")
+def revoke_pending_email(log_id: uuid.UUID, db: Session = Depends(get_db)):
+    from b2b_core import policy
+
+    log = db.get(EmailLog, log_id, with_for_update=True)
+    if log is None:
+        raise HTTPException(404, "Email not found")
+    if log.status != "QUEUED":
+        raise HTTPException(409, "Only queued mail can be revoked")
+    log.status = "CANCELLED"
+    log.error_message = "Revoked by operator"
+    policy.reserve(db, policy.key("revoke",log.id),"revoke","CANCELLED")
+    db.commit()
+    return {"status":log.status}

@@ -855,7 +855,7 @@ function OutreachCenterInner() {
                   variant="outline"
                   size="sm"
                   onClick={handleDispatchDryRun}
-                  disabled={dispatching}
+                  disabled={dispatching || overview?.runtime_mode !== "DEMO" || overview?.outreach_paused}
                 >
                   <Play className="h-3.5 w-3.5" />
                   {dispatching ? "演练中..." : "演练发信周期 (Dry-Run)"}
@@ -863,6 +863,11 @@ function OutreachCenterInner() {
               </div>
             </div>
 
+            <div className="rounded-lg border bg-zinc-50 p-3 text-xs text-zinc-700">
+              模拟记录 {overview?.queue_stats.simulated ?? 0} 封，不计入已发送。
+              <strong className="ml-2 text-amber-900">待核实 {overview?.queue_stats.unknown ?? 0} 封</strong>
+              {!!overview?.queue_stats.unknown && " · 请用 Message-ID 核对服务商日志，系统不会自动重发。"}
+            </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
                 <div className="text-[11px] text-zinc-500">待发排期 (QUEUED)</div>
@@ -1080,11 +1085,18 @@ function OutreachCenterInner() {
                                 : "info"
                             }
                           >
-                            {lg.status}
+                            {lg.status === "SIMULATED" ? "模拟完成" : lg.status === "UNKNOWN" ? "待核实" : lg.status}
                           </Badge>
+                          {lg.status === "UNKNOWN" && <div className="max-w-52 break-all font-mono text-[10px]">{lg.message_id}</div>}
+                          {lg.status === "QUEUED" && <button className="ml-2 text-rose-700 underline" onClick={async()=>{
+                            if(!window.confirm("仅撤回此封排期邮件，其他跟进邮件保留。")) return;
+                            try { await api.revokeEmail(lg.id); }
+                            catch { setNotice({type:"error",text:"状态已改变，无法撤回，请核对发送记录。"}); }
+                            await loadOverview();
+                          }}>撤回</button>}
                         </td>
                         <td className="py-2.5 px-4 text-[11px] text-zinc-500">
-                          {new Date(lg.sent_at || lg.scheduled_at).toLocaleString()}
+                          {new Date(lg.sent_at || lg.simulated_at || lg.scheduled_at).toLocaleString()}
                         </td>
                       </tr>
                     ))}
@@ -1174,7 +1186,7 @@ function OutreachCenterInner() {
                             ? "待人工审核"
                             : reply.draft_status === "APPROVED_SENT"
                             ? "已审核发送"
-                            : reply.draft_status}
+                            : reply.draft_status === "SIMULATED" ? "模拟完成" : reply.draft_status === "UNKNOWN" ? "待核实" : reply.draft_status}
                         </Badge>
                       </div>
                       <div className="text-[11px] text-zinc-500 mt-0.5">

@@ -34,7 +34,7 @@ def private(key):
     )
 
 
-def validate_startup(*,operator=True):
+def validate_startup(*, operator=True):
     if not enabled("CRM_PRODUCTION"):
         return
     cfg = get_settings()
@@ -46,7 +46,8 @@ def validate_startup(*,operator=True):
         "Disable development endpoints and default credentials",
     )
     require(
-        cfg.cors_origin_list and all(o.startswith("https://") for o in cfg.cors_origin_list),
+        cfg.cors_origin_list
+        and all(o.startswith("https://") for o in cfg.cors_origin_list),
         "Production requires HTTPS origins",
     )
 
@@ -115,7 +116,8 @@ def external(db, channel, lead=None, recipient="", verification=None):
     cfg = get_settings()
     if channel == "mail":
         require(
-            not cfg.mailer_dry_run and not cfg.mock_smtp_check
+            not cfg.mailer_dry_run
+            and not cfg.mock_smtp_check
             and verification is not None
             and not verification.mocked
             and verification.status == "VALID"

@@ -1,5 +1,5 @@
 """Async acquisition task orchestration router:
-- POST /api/tasks (non-blocking creation + Redis/background Semaphore(5) execution)
+- POST /api/tasks (durable PostgreSQL queue + bounded concurrent research)
 - GET  /api/tasks & GET /api/tasks/{task_id}
 - GET  /api/tasks/{task_id}/events (Server-Sent Events real-time funnel stream)
 - POST /api/tasks/{task_id}/cancel (safe cooperative cancellation)
@@ -58,7 +58,7 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 @router.post("", response_model=AcquisitionTaskOut, status_code=201)
 def create_acquisition_task(
     payload: AcquisitionTaskCreateIn,
-    idempotency_key: str | None = Header(default=None,min_length=8,max_length=128),
+    idempotency_key: str | None = Header(default=None, min_length=8, max_length=128),
     db: Session = Depends(get_db),
 ):
     sys_cfg = get_or_create_system_settings(db)
@@ -66,25 +66,33 @@ def create_acquisition_task(
 
     from b2b_core import policy
     from sqlalchemy import text
-    request_key=policy.key("task",idempotency_key) if idempotency_key else None
-    request_hash=policy.key("input",sys_cfg.runtime_mode,payload.model_dump())
+
+    request_key = policy.key("task", idempotency_key) if idempotency_key else None
+    request_hash = policy.key("input", sys_cfg.runtime_mode, payload.model_dump())
     if request_key:
-        db.execute(text("select pg_advisory_xact_lock(hashtextextended(:k,0))"),{"k":request_key})
-        previous=db.scalar(select(AcquisitionTask).where(AcquisitionTask.request_key==request_key))
+        db.execute(
+            text("select pg_advisory_xact_lock(hashtextextended(:k,0))"),
+            {"k": request_key},
+        )
+        previous = db.scalar(
+            select(AcquisitionTask).where(AcquisitionTask.request_key == request_key)
+        )
         if previous:
-            if previous.request_hash!=request_hash:
-                raise HTTPException(409,"Idempotency-Key reused with different inputs")
+            if previous.request_hash != request_hash:
+                raise HTTPException(409, "Idempotency-Key reused with different inputs")
             return previous
     sources = normalize_selected_sources(payload.sources)
     if not is_demo:
         from b2b_core import policy
         from b2b_core.system_settings import resolve_web_search_api_key
-        if set(sources)&{"yellow_pages","industry_association","trade_show"}:
-            policy.require(resolve_web_search_api_key(db),"目录来源需要 Web Search")
+
+        if set(sources) & {"yellow_pages", "industry_association", "trade_show"}:
+            policy.require(resolve_web_search_api_key(db), "目录来源需要 Web Search")
         if payload.auto_research:
             source_grants(["company_website"])
     task = AcquisitionTask(
-        request_key=request_key, request_hash=request_hash,
+        request_key=request_key,
+        request_hash=request_hash,
         is_demo=is_demo,
         country_market=payload.country_market.strip(),
         target_industry=payload.target_industry.strip(),
@@ -99,10 +107,15 @@ def create_acquisition_task(
     db.add(task)
     if not sys_cfg.default_product_desc:
         sys_cfg.default_product_desc = payload.my_product.strip()
-    jobs.enqueue(db,task,auto_research=payload.auto_research,auto_generate_plans=payload.auto_generate_plans)
+    jobs.enqueue(
+        db,
+        task,
+        auto_research=payload.auto_research,
+        auto_generate_plans=payload.auto_generate_plans,
+    )
     db.commit()
     set_task_cancel_flag(str(task.id), cancelled=False)
-    jobs.start(task.id,payload.sync)
+    jobs.start(task.id, payload.sync)
     if payload.sync:
         db.refresh(task)
     return task
@@ -115,7 +128,9 @@ def list_acquisition_tasks(
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
-    stmt = select(AcquisitionTask).order_by(desc(AcquisitionTask.created_at)).limit(limit)
+    stmt = (
+        select(AcquisitionTask).order_by(desc(AcquisitionTask.created_at)).limit(limit)
+    )
     if is_demo is not None:
         stmt = stmt.where(AcquisitionTask.is_demo.is_(is_demo))
     elif not include_demo:
@@ -274,7 +289,9 @@ def cancel_acquisition_task(task_id: uuid.UUID, db: Session = Depends(get_db)):
     task.stage_status_json = stages
     task.status = AcquisitionTaskStatus.CANCELLED.value
     task.completed_at = dt.datetime.now(dt.timezone.utc)
-    task.current_step = "任务已手动取消，已完成企业已保留，可随时点击「重试失败项」继续未完成部分"
+    task.current_step = (
+        "任务已手动取消，已完成企业已保留，可随时点击「重试失败项」继续未完成部分"
+    )
     db.commit()
     db.refresh(task)
     publish_task_event(str(task.id), serialize_task_event(task))
@@ -297,16 +314,18 @@ def retry_failed_task_leads(
         AcquisitionTaskStatus.RESEARCHING.value,
         AcquisitionTaskStatus.GENERATING_PLANS.value,
     ):
-        raise HTTPException(status_code=409, detail="任务正在执行中，请等待完成或先取消后再重试。")
+        raise HTTPException(
+            status_code=409, detail="任务正在执行中，请等待完成或先取消后再重试。"
+        )
 
-    task.cancel_requested=False
-    task.completed_at=None
-    task.status="RESEARCHING"
-    task.current_step="已加入重试队列"
-    jobs.enqueue(db,task,retry=True)
+    task.cancel_requested = False
+    task.completed_at = None
+    task.status = "RESEARCHING"
+    task.current_step = "已加入重试队列"
+    jobs.enqueue(db, task, retry=True)
     db.commit()
-    set_task_cancel_flag(str(task_id),cancelled=False)
-    jobs.start(task_id,sync)
+    set_task_cancel_flag(str(task_id), cancelled=False)
+    jobs.start(task_id, sync)
     db.refresh(task)
     return task
 

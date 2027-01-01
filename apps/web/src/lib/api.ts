@@ -139,6 +139,8 @@ export interface OutreachOverviewResponse {
     failed: number;
     cancelled: number;
     paused_accounts: number;
+    simulated: number;
+    unknown: number;
   };
   sending_accounts: Array<{
     id: string;
@@ -154,6 +156,8 @@ export interface OutreachOverviewResponse {
     is_active: boolean;
   }>;
   recent_email_logs: Array<{
+    message_id: string | null;
+    simulated_at: string | null;
     id: string;
     lead_id: string;
     company_name: string | null;
@@ -595,7 +599,7 @@ export interface EmailReplyItem {
   ooo_return_date: string | null;
   draft_subject: string | null;
   draft_body: string | null;
-  draft_status: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "DISCARDED";
+  draft_status: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "SIMULATED" | "UNKNOWN" | "DISCARDED";
   reviewed_at: string | null;
   rag_citations?: RagCitation[];
   pricing_warning?: string | null;
@@ -657,7 +661,7 @@ export interface WAMessageItem {
   ai_confidence: number | null;
   ai_summary: string | null;
   draft_body: string | null;
-  draft_status: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "DISCARDED";
+  draft_status: "NOT_NEEDED" | "PENDING" | "APPROVED_SENT" | "SIMULATED" | "UNKNOWN" | "DISCARDED";
   reviewed_at: string | null;
   rag_citations?: RagCitation[];
   pricing_warning?: string | null;
@@ -849,6 +853,7 @@ export const api = {
   }) =>
     request<AcquisitionTask>("/api/tasks", {
       method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(payload),
     }),
 
@@ -1021,6 +1026,9 @@ export const api = {
       `/api/outreach/plans/${planId}/skip`,
       { method: "POST" }
     ),
+
+  revokeEmail: (id: string) =>
+    request<{status: string}>(`/api/outreach/email-logs/${id}/revoke`,{method:"POST"}),
 
   getOutreachOverview: (limit = 80) =>
     request<OutreachOverviewResponse>(`/api/outreach/overview?limit=${limit}`),

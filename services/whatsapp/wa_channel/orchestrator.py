@@ -59,7 +59,16 @@ from wa_channel.provider import WAProvider, get_wa_provider
 
 logger = logging.getLogger(__name__)
 
-WA_STOP_KEYWORDS = ("stop", "unsubscribe", "opt out", "opt-out", "别发了", "退订", "不要再发", "remove me")
+WA_STOP_KEYWORDS = (
+    "stop",
+    "unsubscribe",
+    "opt out",
+    "opt-out",
+    "别发了",
+    "退订",
+    "不要再发",
+    "remove me",
+)
 
 
 @dataclass
@@ -95,9 +104,8 @@ def render_wa_template(
 ) -> str:
     survey_link = build_survey_link(str(lead.id))
     icebreaker = (
-        (enrichment.icebreaker if enrichment and enrichment.icebreaker else "")
-        or f"Saw {lead.company_name}'s work and wanted to connect on wholesale supply."
-    )
+        enrichment.icebreaker if enrichment and enrichment.icebreaker else ""
+    ) or f"Saw {lead.company_name}'s work and wanted to connect on wholesale supply."
     main_products = (
         ", ".join(enrichment.main_products)
         if enrichment and enrichment.main_products
@@ -108,7 +116,8 @@ def render_wa_template(
         "{{icebreaker}}": icebreaker,
         "{{survey_link}}": survey_link,
         "{{main_products}}": main_products,
-        "{{email_subject}}": email_subject or f"Wholesale inquiry for {lead.company_name}",
+        "{{email_subject}}": email_subject
+        or f"Wholesale inquiry for {lead.company_name}",
     }
     text = template
     for k, v in replacements.items():
@@ -116,13 +125,21 @@ def render_wa_template(
     return text.strip()
 
 
-def pick_active_wa_instance(db: Session, min_spacing_seconds: int = 0) -> WAInstance | None:
+def pick_active_wa_instance(
+    db: Session, min_spacing_seconds: int = 0
+) -> WAInstance | None:
     """Select least-recently-used CONNECTED WA instance under daily_limit (default 20)."""
-    instances = db.execute(
-        select(WAInstance)
-        .where(WAInstance.status == WAInstanceStatus.CONNECTED.value)
-        .order_by(asc(WAInstance.last_sent_at).nulls_first(), asc(WAInstance.sent_today))
-    ).scalars().all()
+    instances = (
+        db.execute(
+            select(WAInstance)
+            .where(WAInstance.status == WAInstanceStatus.CONNECTED.value)
+            .order_by(
+                asc(WAInstance.last_sent_at).nulls_first(), asc(WAInstance.sent_today)
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     now = dt.datetime.now(dt.timezone.utc)
     today = dt.date.today()
@@ -168,13 +185,18 @@ def check_and_normalize_lead_wa(
     lead.phone_e164 = e164
     inst_name = instance_name
     if not inst_name:
-        inst = db.execute(select(WAInstance).order_by(WAInstance.created_at.asc())).scalars().first()
+        inst = (
+            db.execute(select(WAInstance).order_by(WAInstance.created_at.asc()))
+            .scalars()
+            .first()
+        )
         inst_name = inst.instance_name if inst else "default-wa"
 
     wa_provider = provider or get_wa_provider()
     from wa_channel.provider import EvolutionProvider
-    if isinstance(wa_provider,EvolutionProvider):
-        policy.external(db,"wa",lead,e164)
+
+    if isinstance(wa_provider, EvolutionProvider):
+        policy.external(db, "wa", lead, e164)
         policy.sources(["wa_lookup"])
     check = wa_provider.check_whatsapp_number(inst_name, e164)
     lead.wa_checked_at = now
@@ -187,7 +209,9 @@ def check_and_normalize_lead_wa(
     db.commit()
     db.refresh(lead)
 
-    enrichment = db.execute(select(AIEnrichment).where(AIEnrichment.lead_id == lead.id)).scalar_one_or_none()
+    enrichment = db.execute(
+        select(AIEnrichment).where(AIEnrichment.lead_id == lead.id)
+    ).scalar_one_or_none()
     icp_cfg = get_or_create_active_icp_config(db)
     prefill = render_wa_template(icp_cfg.wa_fallback_template, lead, enrichment)
     return {
@@ -196,13 +220,17 @@ def check_and_normalize_lead_wa(
         "wa_status": lead.wa_status,
         "exists": check.exists,
         "mocked": check.mocked,
-        "wa_me_link": build_wa_me_link(e164, prefill) if check.exists else build_wa_me_link(e164),
+        "wa_me_link": build_wa_me_link(e164, prefill)
+        if check.exists
+        else build_wa_me_link(e164),
     }
 
 
 def _lead_has_valid_non_catchall_email(lead: Lead) -> bool:
     return any(
-        ev.status == EmailVerificationStatus.VALID.value and not ev.is_catch_all and not ev.is_disposable
+        ev.status == EmailVerificationStatus.VALID.value
+        and not ev.is_catch_all
+        and not ev.is_disposable
         for ev in lead.email_verifications
     )
 
@@ -212,7 +240,9 @@ def _lead_already_has_outbound_wa(db: Session, lead_id: uuid.UUID) -> bool:
         select(WAMessage.id).where(
             WAMessage.lead_id == lead_id,
             WAMessage.direction == WADirection.OUTBOUND.value,
-            WAMessage.status.in_([WAMessageStatus.PENDING.value, WAMessageStatus.SENT.value]),
+            WAMessage.status.in_(
+                [WAMessageStatus.PENDING.value, WAMessageStatus.SENT.value]
+            ),
         )
     ).first()
     return existing is not None
@@ -260,7 +290,11 @@ def orchestrate_wa_queue(
     for lead in leads:
         if not lead.phone and not lead.phone_e164:
             continue
-        if lead.wa_status in (WAStatus.NOT_ON_WHATSAPP.value, WAStatus.OPTED_OUT.value, WAStatus.REPLIED.value):
+        if lead.wa_status in (
+            WAStatus.NOT_ON_WHATSAPP.value,
+            WAStatus.OPTED_OUT.value,
+            WAStatus.REPLIED.value,
+        ):
             continue
         if _lead_already_has_outbound_wa(db, lead.id):
             continue
@@ -286,7 +320,9 @@ def orchestrate_wa_queue(
 
         suppressed, sup_reason = is_phone_or_lead_suppressed(db, lead, lead.phone_e164)
         if suppressed:
-            skipped.append({"lead_id": str(lead.id), "reason": sup_reason or "suppressed"})
+            skipped.append(
+                {"lead_id": str(lead.id), "reason": sup_reason or "suppressed"}
+            )
             continue
 
         has_valid_email = _lead_has_valid_non_catchall_email(lead)
@@ -296,10 +332,14 @@ def orchestrate_wa_queue(
             if lead.wa_status == WAStatus.UNKNOWN.value:
                 chk = check_and_normalize_lead_wa(db, lead, provider=wa_provider)
                 if not chk["exists"]:
-                    skipped.append({"lead_id": str(lead.id), "reason": "not_on_whatsapp"})
+                    skipped.append(
+                        {"lead_id": str(lead.id), "reason": "not_on_whatsapp"}
+                    )
                     continue
 
-            body = render_wa_template(icp_cfg.wa_fallback_template, lead, lead.ai_enrichment)
+            body = render_wa_template(
+                icp_cfg.wa_fallback_template, lead, lead.ai_enrichment
+            )
             msg = WAMessage(
                 lead_id=lead.id,
                 direction=WADirection.OUTBOUND.value,
@@ -336,7 +376,9 @@ def orchestrate_wa_queue(
             if lead.wa_status == WAStatus.UNKNOWN.value:
                 chk = check_and_normalize_lead_wa(db, lead, provider=wa_provider)
                 if not chk["exists"]:
-                    skipped.append({"lead_id": str(lead.id), "reason": "not_on_whatsapp"})
+                    skipped.append(
+                        {"lead_id": str(lead.id), "reason": "not_on_whatsapp"}
+                    )
                     continue
 
             latest_step1 = sorted(step1_sent, key=lambda x: x.sent_at, reverse=True)[0]
@@ -379,7 +421,7 @@ def send_single_wa_message(
     provider: WAProvider | None = None,
 ) -> WADispatchOutcome:
     """Execute all anti-ban guards and send one PENDING outbound WA message."""
-    policy.require(msg.status=="PENDING", "Operation no longer pending")
+    policy.require(msg.status == "PENDING", "Operation no longer pending")
     policy.check_queue(db)
     lead = db.get(Lead, msg.lead_id)
     if lead is None:
@@ -389,11 +431,17 @@ def send_single_wa_message(
         return WADispatchOutcome(str(msg.id), msg.status, "lead_missing")
 
     # Stop if lead already replied, surveyed, or disqualified
-    if lead.status in (LeadStatus.REPLIED.value, LeadStatus.SURVEYED.value, LeadStatus.DISQUALIFIED.value):
+    if lead.status in (
+        LeadStatus.REPLIED.value,
+        LeadStatus.SURVEYED.value,
+        LeadStatus.DISQUALIFIED.value,
+    ):
         msg.status = WAMessageStatus.CANCELLED.value
         msg.error_message = f"Auto-cancelled: lead status is {lead.status}"
         db.commit()
-        return WADispatchOutcome(str(msg.id), msg.status, f"lead_already_{lead.status.lower()}")
+        return WADispatchOutcome(
+            str(msg.id), msg.status, f"lead_already_{lead.status.lower()}"
+        )
 
     # ICP hard gate
     icp_ok, icp_reason = check_icp_gate(db, lead)
@@ -415,7 +463,11 @@ def send_single_wa_message(
     # OOO snooze check
     now = dt.datetime.now(dt.timezone.utc)
     if lead.snooze_until is not None and lead.snooze_until > now:
-        return WADispatchOutcome(str(msg.id), msg.status, f"deferred:snoozed_until:{lead.snooze_until.isoformat()}")
+        return WADispatchOutcome(
+            str(msg.id),
+            msg.status,
+            f"deferred:snoozed_until:{lead.snooze_until.isoformat()}",
+        )
 
     # Verify registration before first outbound ("先验号、后发信")
     wa_provider = provider or get_wa_provider()
@@ -430,10 +482,14 @@ def send_single_wa_message(
         msg.status = WAMessageStatus.CANCELLED.value
         msg.error_message = f"Blocked because wa_status={lead.wa_status}"
         db.commit()
-        return WADispatchOutcome(str(msg.id), msg.status, f"blocked:{lead.wa_status.lower()}")
+        return WADispatchOutcome(
+            str(msg.id), msg.status, f"blocked:{lead.wa_status.lower()}"
+        )
 
     # Recipient local weekday 09:00-18:00 window
-    in_window, win_reason = is_within_wa_sending_window(lead.timezone, now_utc=now, ignore_window=ignore_timezone_window)
+    in_window, win_reason = is_within_wa_sending_window(
+        lead.timezone, now_utc=now, ignore_window=ignore_timezone_window
+    )
     if not in_window:
         return WADispatchOutcome(str(msg.id), msg.status, f"deferred:{win_reason}")
 
@@ -443,37 +499,48 @@ def send_single_wa_message(
     if instance is None:
         return WADispatchOutcome(str(msg.id), msg.status, "no_available_wa_instance")
 
-    policy.lock_row(db,msg,"PENDING")
+    policy.lock_row(db, msg, "PENDING")
     policy.check_queue(db)
-    use_dry_run = is_wa_dry_run(dry_run) or is_wa_dry_run(None) or get_settings().mock_wa
+    use_dry_run = (
+        is_wa_dry_run(dry_run) or is_wa_dry_run(None) or get_settings().mock_wa
+    )
     msg.wa_instance_id = instance.id
     db.flush()
 
     if use_dry_run:
-        msg.status="SIMULATED"
+        policy.require(policy.mode(db)[0] == "DEMO", "Simulation restricted to DEMO")
+        msg.status = "SIMULATED"
         db.commit()
-        return WADispatchOutcome(str(msg.id),msg.status,"simulation")
-    approve=(lead,"wa",target_phone,msg.body_text)
-    policy.allow_delivery(db,*approve)
-    operation=policy.key("wa",msg.id)
-    msg.status="UNKNOWN"
-    policy.hold_capacity(db,instance,min_spacing)
-    policy.claim(db,operation,"wa")
-    policy.allow_delivery(db,*approve)
+        return WADispatchOutcome(str(msg.id), msg.status, "simulation")
+    approve = (lead, "wa", target_phone, msg.body_text)
+    policy.allow_delivery(db, *approve)
+    operation = policy.key("wa", msg.id)
+    msg.status = "UNKNOWN"
+    policy.hold_capacity(db, instance, min_spacing)
+    policy.claim(db, operation, "wa")
+    policy.allow_delivery(db, *approve)
     try:
-        res=wa_provider.send_text_message(instance_name=instance.instance_name,
-            phone_e164=target_phone,body_text=msg.body_text,api_base_url=instance.api_base_url)
-        policy.require(not res.mocked,"Unexpected simulated provider")
-        ext_id=res.external_message_id
-        policy.finish(db,operation,"CONFIRMED")
+        res = wa_provider.send_text_message(
+            instance_name=instance.instance_name,
+            phone_e164=target_phone,
+            body_text=msg.body_text,
+            api_base_url=instance.api_base_url,
+        )
+        policy.require(not res.mocked, "Unexpected simulated provider")
+        ext_id = res.external_message_id
+        policy.finish(db, operation, "CONFIRMED")
         msg.status = WAMessageStatus.SENT.value
         msg.sent_at = dt.datetime.now(dt.timezone.utc)
         msg.external_message_id = ext_id
         msg.error_message = None
-        policy.delivered(db,instance)
+        policy.delivered(db, instance)
 
         lead.wa_status = WAStatus.CONTACTED.value
-        if lead.status in (LeadStatus.SCRAPED.value, LeadStatus.ENRICHED.value, LeadStatus.VERIFIED.value):
+        if lead.status in (
+            LeadStatus.SCRAPED.value,
+            LeadStatus.ENRICHED.value,
+            LeadStatus.VERIFIED.value,
+        ):
             lead.status = LeadStatus.CONTACTED.value
 
         db.commit()
@@ -489,13 +556,15 @@ def send_single_wa_message(
         disconnected = "disconnect" in err_str.lower() or "closed" in err_str.lower()
         msg.status = "UNKNOWN"
         msg.error_message = err_str[:1000]
-        db.refresh(instance,with_for_update=True)
+        db.refresh(instance, with_for_update=True)
         tripped = record_wa_send_error(instance, err_str, disconnected=disconnected)
         db.commit()
         return WADispatchOutcome(
             message_id=str(msg.id),
             status="UNKNOWN",
-            detail="wa_circuit_breaker_tripped" if tripped else f"wa_send_error:{err_str}",
+            detail="wa_circuit_breaker_tripped"
+            if tripped
+            else f"wa_send_error:{err_str}",
             instance_name=instance.instance_name,
         )
 
@@ -509,21 +578,29 @@ def run_wa_dispatch_cycle(
     provider: WAProvider | None = None,
 ) -> list[WADispatchOutcome]:
     now = dt.datetime.now(dt.timezone.utc)
-    due = db.execute(
-        select(WAMessage)
-        .where(
-            WAMessage.direction == WADirection.OUTBOUND.value,
-            WAMessage.status == WAMessageStatus.PENDING.value,
-            WAMessage.scheduled_at <= now,
+    due = (
+        db.execute(
+            select(WAMessage)
+            .where(
+                WAMessage.direction == WADirection.OUTBOUND.value,
+                WAMessage.status == WAMessageStatus.PENDING.value,
+                WAMessage.scheduled_at <= now,
+            )
+            .order_by(asc(WAMessage.scheduled_at))
+            .limit(max_batch)
         )
-        .order_by(asc(WAMessage.scheduled_at))
-        .limit(max_batch)
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
-    results=[]
+    results = []
     for msg in due:
         try:
-            results.append(send_single_wa_message(db,msg,dry_run,ignore_timezone_window,enforce_spacing,provider))
+            results.append(
+                send_single_wa_message(
+                    db, msg, dry_run, ignore_timezone_window, enforce_spacing, provider
+                )
+            )
         except policy.PolicyDenied:
             db.rollback()
     return results
@@ -558,7 +635,9 @@ def process_inbound_wa_message(
 
     ext_id = (external_message_id or "").strip()
     if not ext_id:
-        digest = hashlib.sha256(f"{remote_jid}|{body_text}".encode("utf-8")).hexdigest()[:20]
+        digest = hashlib.sha256(
+            f"{remote_jid}|{body_text}".encode("utf-8")
+        ).hexdigest()[:20]
         ext_id = f"wa-in-{digest}"
 
     existing = db.execute(
@@ -571,7 +650,9 @@ def process_inbound_wa_message(
             "ai_category": existing.ai_category,
         }
 
-    lead = db.execute(select(Lead).where(Lead.phone_e164 == phone_e164)).scalars().first()
+    lead = (
+        db.execute(select(Lead).where(Lead.phone_e164 == phone_e164)).scalars().first()
+    )
     if lead is None:
         return {"action": "ignored", "reason": f"no_lead_matched_phone:{phone_e164}"}
 
@@ -581,16 +662,21 @@ def process_inbound_wa_message(
             select(WAInstance).where(WAInstance.instance_name == instance_name)
         ).scalar_one_or_none()
     if inst is None:
-        inst = db.execute(select(WAInstance).order_by(WAInstance.created_at.asc())).scalars().first()
+        inst = (
+            db.execute(select(WAInstance).order_by(WAInstance.created_at.asc()))
+            .scalars()
+            .first()
+        )
 
     # Reuse V2.0 AI 4-category classifier (also normalize explicit WA STOP keywords -> UNSUBSCRIBE)
     body_clean = body_text.strip()
     icp_cfg = get_or_create_active_icp_config(db)
-    enrichment = db.execute(select(AIEnrichment).where(AIEnrichment.lead_id == lead.id)).scalar_one_or_none()
+    enrichment = db.execute(
+        select(AIEnrichment).where(AIEnrichment.lead_id == lead.id)
+    ).scalar_one_or_none()
 
     if any(
-        body_clean.lower() == kw or kw in body_clean.lower()
-        for kw in WA_STOP_KEYWORDS
+        body_clean.lower() == kw or kw in body_clean.lower() for kw in WA_STOP_KEYWORDS
     ):
         ai_category = ReplyCategory.UNSUBSCRIBE.value
         ai_confidence = 0.99
@@ -618,7 +704,11 @@ def process_inbound_wa_message(
         pricing_warning = triage.pricing_warning
 
     cancelled = {"cancelled_emails": 0, "cancelled_wa": 0}
-    suppressed_targets: dict[str, list[str]] = {"emails": [], "domains": [], "phones": []}
+    suppressed_targets: dict[str, list[str]] = {
+        "emails": [],
+        "domains": [],
+        "phones": [],
+    }
 
     if ai_category == ReplyCategory.UNSUBSCRIBE.value:
         suppressed_targets = suppress_lead_all_channels(
@@ -644,7 +734,9 @@ def process_inbound_wa_message(
         lead.wa_status = WAStatus.REPLIED.value
         lead.intent_level = IntentLevel.HIGH_INTENT.value
         cancelled = cancel_all_channels_pending_for_lead(
-            db, lead.id, reason="Auto-cancelled: prospect replied INTERESTED on WhatsApp"
+            db,
+            lead.id,
+            reason="Auto-cancelled: prospect replied INTERESTED on WhatsApp",
         )
         action = "wa_replied_interested"
 
@@ -707,18 +799,24 @@ def approve_and_send_wa_draft(
     provider: WAProvider | None = None,
 ) -> dict[str, object]:
     """Human-in-the-loop approval to send a WhatsApp reply draft."""
-    policy.lock_row(db,inbound_msg,"PENDING","draft_status")
+    policy.lock_row(db, inbound_msg, "PENDING", "draft_status")
     policy.check_queue(db)
     if inbound_msg.direction != WADirection.INBOUND.value:
         raise ValueError("Target wa_message is not an inbound reply")
     if inbound_msg.draft_status != DraftStatus.PENDING.value:
         raise ValueError(f"WA draft is not PENDING (status={inbound_msg.draft_status})")
 
-    final_body = (edited_body if edited_body is not None else inbound_msg.draft_body or "").strip()
+    final_body = (
+        edited_body if edited_body is not None else inbound_msg.draft_body or ""
+    ).strip()
     if not final_body:
         raise ValueError("WA reply draft body cannot be empty")
 
-    instance = db.get(WAInstance, inbound_msg.wa_instance_id) if inbound_msg.wa_instance_id else None
+    instance = (
+        db.get(WAInstance, inbound_msg.wa_instance_id)
+        if inbound_msg.wa_instance_id
+        else None
+    )
     if instance is None or instance.status != WAInstanceStatus.CONNECTED.value:
         instance = pick_active_wa_instance(db)
     if instance is None:
@@ -731,27 +829,30 @@ def approve_and_send_wa_draft(
     if not phone_e164:
         raise ValueError("Could not resolve recipient phone_e164")
 
-    use_dry_run = is_wa_dry_run(dry_run) or is_wa_dry_run(None) or get_settings().mock_wa
+    use_dry_run = (
+        is_wa_dry_run(dry_run) or is_wa_dry_run(None) or get_settings().mock_wa
+    )
     now = dt.datetime.now(dt.timezone.utc)
     if use_dry_run:
+        policy.require(policy.mode(db)[0] == "DEMO", "Simulation restricted to DEMO")
         ext_id = f"dry-wa-reply-{uuid.uuid4().hex[:12]}"
     else:
         wa_provider = provider or get_wa_provider()
-        approval=(db.get(Lead,inbound_msg.lead_id),"wa",phone_e164,final_body)
-        policy.allow_delivery(db,*approval)
-        operation=policy.key("wa-reply",inbound_msg.id)
-        inbound_msg.draft_status="UNKNOWN"
-        policy.hold_capacity(db,instance)
-        policy.claim(db,operation,"wa-reply")
-        policy.allow_delivery(db,*approval)
+        approval = (db.get(Lead, inbound_msg.lead_id), "wa", phone_e164, final_body)
+        policy.allow_delivery(db, *approval)
+        operation = policy.key("wa-reply", inbound_msg.id)
+        inbound_msg.draft_status = "UNKNOWN"
+        policy.hold_capacity(db, instance)
+        policy.claim(db, operation, "wa-reply")
+        policy.allow_delivery(db, *approval)
         res = wa_provider.send_text_message(
             instance_name=instance.instance_name,
             phone_e164=phone_e164,
             body_text=final_body,
             api_base_url=instance.api_base_url,
         )
-        policy.require(not res.mocked,"Simulated reply")
-        policy.finish(db,operation,"CONFIRMED")
+        policy.require(not res.mocked, "Simulated reply")
+        policy.finish(db, operation, "CONFIRMED")
         ext_id = res.external_message_id
 
     outbound = WAMessage(
@@ -769,10 +870,12 @@ def approve_and_send_wa_draft(
     )
     db.add(outbound)
     if not use_dry_run:
-        policy.delivered(db,instance)
+        policy.delivered(db, instance)
 
     inbound_msg.draft_body = final_body
-    inbound_msg.draft_status = "SIMULATED" if use_dry_run else DraftStatus.APPROVED_SENT.value
+    inbound_msg.draft_status = (
+        "SIMULATED" if use_dry_run else DraftStatus.APPROVED_SENT.value
+    )
     inbound_msg.reviewed_at = now
     db.commit()
     db.refresh(outbound)
