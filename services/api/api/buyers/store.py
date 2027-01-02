@@ -52,6 +52,9 @@ class Store:
                 {"w": "buyers/" + self.m.workspace},
             )
 
+        if hasattr(self, "guard"):
+            self.guard()
+
     def admin(self):
         require(self.m.role == "admin", "仅管理员可操作", 403)
 

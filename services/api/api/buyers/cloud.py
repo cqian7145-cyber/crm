@@ -1,0 +1,64 @@
+"""Public SaaS entry point. Never install the operator API in this process."""
+
+import os
+from copy import copy
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+from fastapi import FastAPI
+from api.access import BodyLimit
+from b2b_core import policy
+from b2b_core.database import engine
+from .intelligence import router
+from . import tenancy, planner
+from .store import session
+from .provision import check
+
+
+@asynccontextmanager
+async def lifespan(app):
+    origin = urlsplit(os.getenv("SUPABASE_URL", ""))
+    if (
+        not policy.enabled("CRM_PRODUCTION")
+        or not policy.enabled("STUDIO_MODE")
+        or origin.scheme != "https"
+        or not origin.hostname
+        or origin.username
+        or origin.path not in ("", "/")
+        or not os.getenv("SUPABASE_PUBLISHABLE_KEY", "").startswith("sb_publishable_")
+        or any(
+            os.getenv(k)
+            for k in ("BUYER_LEGACY_WORKSPACE", "BUYER_MEMBERS", "CRM_OPERATOR_TOKEN")
+        )
+    ):
+        raise RuntimeError(
+            "Invalid Studio auth configuration or legacy credentials present"
+        )
+    policy.validate_startup(operator=False)
+    ready()
+    yield
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(BodyLimit)
+app.dependency_overrides[session] = tenancy.cloud_session
+app.include_router(tenancy.router)
+app.include_router(planner.router)
+# Old scheduled searches require a static membership file. Never expose those handlers.
+public = copy(router)
+public.routes = []
+for route in router.routes:
+    if "/discovery" not in route.path and not route.path.endswith(("/crm", "/payment")):
+        public.routes.append(route)
+app.include_router(public)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    with engine.connect() as conn:
+        check(conn)
+    return {"status": "ready"}

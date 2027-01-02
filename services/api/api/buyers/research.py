@@ -29,10 +29,10 @@ class Form(BaseModel):
 class Product(Form):
     sku: str = Field(min_length=1)
     category: str = Field(min_length=1)
-    spec: str = Field(min_length=1)
-    moq: int = Field(gt=0, le=10000000)
-    capacity: int = Field(gt=0, le=10000000)
-    cents: int = Field(gt=0, le=100000000)
+    spec: str = ""
+    moq: int | None = Field(default=None, gt=0, le=10000000)
+    capacity: int | None = Field(default=None, gt=0, le=10000000)
+    cents: int | None = Field(default=None, gt=0, le=100000000)
     currency: Literal["USD", "SGD", "MYR", "HKD", "CNY"]
     markets: list[Literal["SG", "MY", "HK"]] = Field(min_length=1, max_length=3)
 
@@ -144,7 +144,10 @@ def assess(p, row):
         "交付": 15 if row["market"] in p["markets"] else 0,
         "规模": 15 if (row["outlets"] or 0) >= 3 else 0,
         "规格与起订量": 15
-        if norm(p["spec"]) == norm(row["spec"])
+        if p["spec"]
+        and p["moq"]
+        and p["capacity"]
+        and norm(p["spec"]) == norm(row["spec"])
         and qty
         and p["moq"] <= qty <= p["capacity"]
         else 0,
@@ -170,6 +173,7 @@ def assess(p, row):
         "fit": score,
         "points": points,
         "confidence": confidence,
+        "completeness": complete / 5,
         "intent": row["intent"],
         "priority": score >= 90 and confidence >= 0.8,
         "age": age,
@@ -231,7 +235,12 @@ def parse(s, b):
         422,
     )
     require(b.cost <= b.budget, "超出本批预算")
-    require(b.product.capacity >= b.product.moq, "供货量低于起订量")
+    require(
+        not b.product.capacity
+        or not b.product.moq
+        or b.product.capacity >= b.product.moq,
+        "供货量低于起订量",
+    )
     if b.market == "HK" or b.kind == "trade":
         require(os.getenv("BUYER_EXPANSION") == "1", "尚未启用扩展来源", 403)
     if b.kind == "legacy":

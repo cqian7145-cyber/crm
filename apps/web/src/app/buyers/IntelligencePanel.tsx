@@ -10,7 +10,11 @@ export type Report = {
   at: string;
   gaps: string[];
   warnings: string[];
+  claims: { field: string; text: string; basis: string }[];
   facts: {
+    record: string;
+    captured: string;
+    expires: string;
     id: string;
     date: string;
     source: string;
@@ -309,6 +313,65 @@ export function IntelligencePanel({
               <Press data-primary>生成研究报告</Press>
             </form>
           )}
+          {admin && (
+            <details>
+              <summary>核验或撤回当前采购需求</summary>
+              <form
+                className="grid gap-2 py-3"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  const values = Object.fromEntries(
+                    new FormData(ev.currentTarget),
+                  );
+                  run(async () => {
+                    await call(path + "/verify", {
+                      ...values,
+                      verified: true,
+                      task: a.task,
+                    });
+                    await refresh();
+                  });
+                }}
+              >
+                <select aria-label="需求类别" name="event">
+                  <option value="rfq">明确询价</option>
+                  <option value="sample">要求样品</option>
+                  <option value="withdrawn">需求撤回</option>
+                </select>
+                <label>
+                  采购方原始记录链接
+                  <input
+                    name="url"
+                    type="url"
+                    required
+                    placeholder="https://"
+                  />
+                </label>
+                <label>
+                  与此商品直接相关的原文（去除个人信息）
+                  <textarea
+                    name="excerpt"
+                    required
+                    minLength={10}
+                    maxLength={350}
+                  />
+                </label>
+                <label>
+                  发生日期
+                  <input name="observed" type="date" required />
+                </label>
+                <label>
+                  有效至（最长 90 天）
+                  <input name="expires" type="date" required />
+                </label>
+                <label>
+                  <input type="checkbox" required />
+                  我已核对买方主体、商品及原始询盘，确认有权保存以上资料。
+                </label>
+                <Press>保存核验记录</Press>
+              </form>
+            </details>
+          )}
           {report ? (
             <div className="space-y-2 my-3">
               <div className="p-3 rounded-lg bg-blue-50">
@@ -321,6 +384,14 @@ export function IntelligencePanel({
                   {report.engine} · {new Date(report.at).toLocaleString()}
                 </small>
               </div>
+              {report.claims.map((c) => (
+                <p key={c.basis + c.field}>
+                  <b>
+                    {c.field} · {c.basis}
+                  </b>{" "}
+                  {c.text}
+                </p>
+              ))}
               {report.warnings.map((w) => (
                 <div className="text-amber-800" key={w}>
                   {w}
@@ -351,6 +422,33 @@ export function IntelligencePanel({
                       </a>
                     )}
                     <p>{f.text}</p>
+                    <small>
+                      记录于 {f.captured.slice(0, 10)} · 复查日期 {f.expires}{" "}
+                      {f.expires < new Date().toISOString().slice(0, 10) &&
+                        "（已过期）"}
+                    </small>
+                    {!f.url && (
+                      <div>
+                        {d.observations.some((o) => o.id === f.record) ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const el = document.getElementById(
+                                "evidence-" + f.record,
+                              );
+                              const parent = el?.closest("details");
+                              if (parent) parent.open = true;
+                              el?.scrollIntoView();
+                            }}
+                          >
+                            查看导入原记录
+                          </button>
+                        ) : (
+                          "团队内部记录"
+                        )}{" "}
+                        · 无外部核验链接
+                      </div>
+                    )}
                   </div>
                 ))}
               </details>

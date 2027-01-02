@@ -1,0 +1,92 @@
+name: buyer-studio
+x-server: &server
+  build:
+    context: .
+    dockerfile: services/api/Dockerfile.studio
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+  environment: &env
+    DATABASE_URL: postgresql+psycopg://studio_runtime:${STUDIO_DB_PASSWORD:?generate hex}@db/studio
+    CRM_PRODUCTION: "1"
+    STUDIO_MODE: "1"
+    ENABLE_DEV_ENDPOINTS: "false"
+    APP_SECRET_KEY: ${APP_SECRET_KEY:?required}
+    CORS_ORIGINS: https://${STUDIO_HOST:?domain required}
+    CRM_KILL_SWITCH: ${CRM_KILL_SWITCH:-false}
+    CRM_SOURCE_GRANTS: ${CRM_SOURCE_GRANTS:-}
+    BUYER_DISCOVERY_WORKSPACES: "${BUYER_DISCOVERY_WORKSPACES:-}"
+    DATA_GOV_SG_KEY: ${DATA_GOV_SG_KEY:-}
+    SERPER_API_KEY: ${SERPER_API_KEY:-}
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${STUDIO_OWNER_PASSWORD:?generate hex}
+      POSTGRES_DB: studio
+    volumes: [studio-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "studio"]
+      interval: 5s
+      retries: 24
+  migrate:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile.studio
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${STUDIO_OWNER_PASSWORD:?required}@db/studio
+      STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:?required}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?required}
+    command: ["sh","-ec","python -m alembic -c packages/core/alembic.ini upgrade head && python -m api.buyers.provision"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *server
+    environment:
+      <<: *env
+      SUPABASE_URL: ${SUPABASE_URL:?required}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?required}
+      BUYER_AI_URL: ${BUYER_AI_URL:-}
+      BUYER_AI_KEY: ${BUYER_AI_KEY:-}
+      BUYER_AI_MODEL: ${BUYER_AI_MODEL:-}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/ready',timeout=3)"]
+      interval: 8s
+      retries: 12
+  worker:
+    <<: *server
+    command: ["python","-m","api.buyers.worker"]
+  web:
+    build:
+      context: apps/web
+      args:
+        NEXT_PUBLIC_STUDIO: "1"
+        NEXT_PUBLIC_GOOGLE_LOGIN: "${STUDIO_GOOGLE_LOGIN:-0}"
+        NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_URL:?required}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?required}
+        API_INTERNAL_URL: http://api:8000
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/buyers').then(r=>process.exit(r.ok?0:1))"]
+      interval: 8s
+      retries: 15
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80","443:443"]
+    volumes: ["./infra/Caddyfile.studio:/etc/caddy/Caddyfile:ro", "studio-tls:/data"]
+    environment:
+      STUDIO_HOST: ${STUDIO_HOST:?required}
+    depends_on:
+      web: {condition: service_healthy}
+volumes:
+  studio-db:
+  studio-tls:
+

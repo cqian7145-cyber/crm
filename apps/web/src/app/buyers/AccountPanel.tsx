@@ -79,8 +79,8 @@ export function AccountPanel({
           ))}
         </div>
         <p>
-          匹配 {a.fit} / 100　证据 {Math.round(a.confidence * 100)}%　意向{" "}
-          {a.intent}
+          匹配 {a.fit} / 100　证据完整度 {Math.round(a.completeness * 100)}
+          %　意向 {stage[a.intent_state]}
         </p>
         <p>
           {e.category || "未知品类"} · {e.spec || "规格待查"} · 需求{" "}
@@ -93,7 +93,7 @@ export function AccountPanel({
         <details>
           <summary>全部证据与网点（{d.observations.length}）</summary>
           {d.observations.map((o) => (
-            <div key={o.id} className="border-t py-2">
+            <div id={"evidence-" + o.id} key={o.id} className="border-t py-2">
               {o.observed} · {o.source} · {o.name} · {o.registration} ·{" "}
               {o.address} · {o.url} · {o.email} · {o.role} · {o.trade_ref} ·{" "}
               {o.category} · {o.spec} · {o.need}
@@ -199,9 +199,7 @@ export function AccountPanel({
             </div>
           </form>
         )}
-        {write && op.due && (
-          <Press onClick={() => act("done")}>完成待办</Press>
-        )}
+        {write && op.due && <Press onClick={() => act("done")}>完成待办</Press>}
         {write && !d.blocked && a.label === "fit" && (
           <Press className="mt-3" onClick={() => act("draft")}>
             生成沟通草稿
@@ -230,13 +228,28 @@ export function AccountPanel({
       <section>
         <h2>报价与形式发票</h2>
         <p>
-          {d.product.sku} · {d.product.currency} {money(d.product.cents)} · 可供{" "}
-          {d.product.moq}–{d.product.capacity}
+          {d.product.sku} ·{" "}
+          {d.product.spec &&
+          d.product.cents &&
+          d.product.capacity &&
+          d.product.moq
+            ? d.product.currency +
+              " " +
+              money(d.product.cents) +
+              " · 可供 " +
+              d.product.moq +
+              "–" +
+              d.product.capacity
+            : "仅研究 · 供货条件不完整，报价关闭"}
         </p>
         {write &&
           !d.blocked &&
           a.label === "fit" &&
           op.consent === e.email &&
+          d.product.cents &&
+          d.product.capacity &&
+          d.product.moq &&
+          d.product.spec &&
           e.email && (
             <form
               className="grid sm:grid-cols-2 gap-3 mt-2"
@@ -313,9 +326,7 @@ export function AccountPanel({
             {i === 0 && (
               <div className="flex gap-2 flex-wrap">
                 {admin && q.state === "draft" && (
-                  <Press onClick={() => decide(q, "approve")}>
-                    批准此版本
-                  </Press>
+                  <Press onClick={() => decide(q, "approve")}>批准此版本</Press>
                 )}
                 {["approved", "pending", "signed"].includes(q.state) && (
                   <Press
@@ -354,7 +365,7 @@ export function AccountPanel({
       <section>
         <h2>业务时间线</h2>
         {d.history.map((h) => (
-          <p key={h.id}>
+          <p id={"activity-" + h.id} key={h.id}>
             {new Date(h.created).toLocaleString()}　{h.by} ·{" "}
             {stage[h.event] || h.event}　{h.note} {h.number}
           </p>

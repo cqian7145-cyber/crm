@@ -2,9 +2,9 @@ export type Product = {
   sku: string;
   category: string;
   spec: string;
-  moq: number;
-  capacity: number;
-  cents: number;
+  moq: number | null;
+  capacity: number | null;
+  cents: number | null;
   currency: string;
   markets: string[];
 };
@@ -22,6 +22,8 @@ export type Account = {
   fit: number;
   confidence: number;
   priority: boolean;
+  completeness: number;
+  intent_state: string;
   intent: string;
   points: Record<string, number>;
   sku: string;
@@ -172,6 +174,12 @@ export function save(file: string, data: string, type = "application/json") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export const stage: Record<string, string> = {
+  UNKNOWN: "需求未确认",
+  HISTORICAL: "历史采购",
+  SIGNAL: "意向线索",
+  CONFIRMED: "团队已核实需求",
+  EXPIRED: "需求过期",
+  WITHDRAWN: "已撤回",
   research: "研究中",
   fit: "匹配",
   unfit: "不适合",

@@ -14,7 +14,9 @@ import {
   LogOut,
 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { StudioGate, type Auth } from "./StudioGate";
+import { PlanPanel } from "./PlanPanel";
+import { useRef, useState, useEffect } from "react";
 import { Account, Board, Call, Detail, Run, save, money, stage } from "./types";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { ImportPanel } from "./ImportPanel";
@@ -25,6 +27,15 @@ function pct(x: number | null) {
   return x === null ? "待标注" : Math.round(x * 100) + "%";
 }
 export default function Buyers() {
+  if (process.env.NEXT_PUBLIC_STUDIO === "1")
+    return (
+      <StudioGate>
+        {(auth) => <Workspace key={auth.space.workspace} auth={auth} />}
+      </StudioGate>
+    );
+  return <Workspace />;
+}
+function Workspace({ auth }: { auth?: Auth }) {
   const token = useRef("");
   const [board, setBoard] = useState<Board>();
   const [task, setTask] = useState("");
@@ -38,7 +49,8 @@ export default function Buyers() {
       method: method || (body ? "POST" : "GET"),
       cache: "no-store",
       headers: {
-        Authorization: "Bearer " + token.current,
+        Authorization: "Bearer " + (auth?.token || token.current),
+        ...(auth ? { "X-Workspace": auth.space.workspace } : {}),
         "Content-Type": "application/json",
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -107,6 +119,20 @@ export default function Buyers() {
       await load();
     });
   }
+  useEffect(() => {
+    if (auth)
+      run(async () => {
+        const v = await load("");
+        if (!v.accounts.length && v.member.role !== "viewer") setTab("找买家");
+      });
+  }, [auth?.space.workspace]);
+  if (!board && auth)
+    return (
+      <main className="p-10" role="status">
+        {error || "正在打开工作区…"}{" "}
+        <Press onClick={auth.settings}>工作区与账号</Press>
+      </main>
+    );
   if (!board)
     return (
       <AccessPanel
@@ -135,14 +161,22 @@ export default function Buyers() {
       <fieldset disabled={busy} className="min-w-0">
         <header className="buyer-top">
           <Brand />
-          <Link href="/">
-            <ArrowLeft size={15} />
-            返回获客工作台
-          </Link>
+          {auth ? (
+            <Press onClick={auth.settings}>
+              {auth.space.name} · 成员与设置
+            </Press>
+          ) : (
+            <Link href="/">
+              <ArrowLeft size={15} />
+              返回获客工作台
+            </Link>
+          )}
           <div className="flex items-center gap-2">
             <span>
-              {board.member.workspace} / {board.member.user} ·{" "}
-              {board.member.role}
+              {auth
+                ? auth.space.name
+                : board.member.workspace + " / " + board.member.user}{" "}
+              · {board.member.role}
             </span>
             <Press
               aria-label="刷新"
@@ -155,7 +189,7 @@ export default function Buyers() {
               <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
               刷新
             </Press>
-            <Press onClick={() => window.location.reload()}>
+            <Press onClick={auth?.logout || (() => window.location.reload())}>
               <LogOut size={15} />
               退出
             </Press>
@@ -208,7 +242,7 @@ export default function Buyers() {
           <nav aria-label="买家工作台" className="buyer-tabs">
             {[
               "客户",
-              ...(admin ? ["自动发现"] : []),
+              ...(auth ? (write ? ["找买家"] : []) : admin ? ["自动发现"] : []),
               ...(write ? ["导入"] : []),
               "观察",
               "质量与费用",
@@ -224,6 +258,17 @@ export default function Buyers() {
             ))}
           </nav>
           <Swap id={tab} className="space-y-4">
+            {auth && write && tab === "找买家" && (
+              <PlanPanel
+                call={call}
+                run={run}
+                open={async (id) => {
+                  await load(id);
+                  setFilter("");
+                  setTab("客户");
+                }}
+              />
+            )}
             {admin && tab === "自动发现" && (
               <DiscoveryPanel
                 board={board}
@@ -366,7 +411,8 @@ export default function Buyers() {
                             {a.priority ? "S · " : ""}
                             {a.fit} 分
                             <small className="block">
-                              证据 {pct(a.confidence)}
+                              证据完整度 {pct(a.completeness)} ·{" "}
+                              {stage[a.intent_state]}
                             </small>
                           </span>
                         </Press>
@@ -504,7 +550,7 @@ export default function Buyers() {
                     .join("　")}
                 </p>
                 <h2>工作区累计数据成本 ¥{money(board.plan.cost)}</h2>
-                {admin && (
+                {admin && !auth && (
                   <>
                     <form
                       className="grid gap-2 sm:grid-cols-3"

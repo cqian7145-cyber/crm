@@ -6,7 +6,7 @@ from pydantic import Field
 
 from fastapi import Depends
 
-from . import analysis, bridge, discovery, network
+from . import analysis, bridge, discovery, network, quality
 from .connectors import Search
 from .quotes import router
 from .research import Batch, Form, Observation, collect, domain
@@ -62,6 +62,11 @@ def relationships(aid: str, task: str, s: Workspace):
 @router.post("/accounts/{aid}/research")
 def research(aid: str, body: analysis.Request, s: Workspace):
     return analysis.analyze(s, aid, body)
+
+
+@router.post("/accounts/{aid}/verify")
+def verify(aid: str, body: quality.Confirmation, s: Workspace):
+    return quality.confirm(s, aid, body)
 
 
 class Sync(Form):

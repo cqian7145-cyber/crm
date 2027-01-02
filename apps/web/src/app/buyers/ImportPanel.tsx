@@ -15,7 +15,7 @@ export function ImportPanel({
   finish: (id: string) => Promise<void>;
 }) {
   const legacy =
-    typeof window === "undefined"
+    process.env.NEXT_PUBLIC_STUDIO === "1" || typeof window === "undefined"
       ? ""
       : new URLSearchParams(window.location.search).get("task") || "";
   const [kind, setKind] = useState(legacy ? "legacy" : "csv");
@@ -82,9 +82,10 @@ export function ImportPanel({
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="csv">授权 CSV</option>
             {board.packs.HK && <option value="trade">贸易记录 CSV</option>}
-            {board.member.role === "admin" && (
-              <option value="legacy">旧版真实任务</option>
-            )}
+            {board.member.role === "admin" &&
+              process.env.NEXT_PUBLIC_STUDIO !== "1" && (
+                <option value="legacy">旧版真实任务</option>
+              )}
           </select>
         </label>
         <label>

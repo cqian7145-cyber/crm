@@ -7,6 +7,7 @@ from logging.config import fileConfig
 
 import b2b_core.models  # noqa: F401 - register all ORM models on Base.metadata
 from alembic import context
+from b2b_core.studio_schema import studio_tables
 from b2b_core.buyer_search_schema import search_table
 from b2b_core.buyer_schema_v1 import tables
 from b2b_core.phase0_schema import tables as phase0_tables
@@ -26,6 +27,8 @@ if "acquisition_jobs" not in Base.metadata.tables:
     phase0_tables(Base.metadata)
 if "buyer_search" not in Base.metadata.tables:
     search_table(Base.metadata)
+if "studio_workspace" not in Base.metadata.tables:
+    studio_tables(Base.metadata)
 target_metadata = Base.metadata
 
 

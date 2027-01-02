@@ -48,6 +48,10 @@ def quote(aid: str, b: Quote, s: Annotated[Store, Depends(session)]):
     a = s.get("account", aid)
     t, e = permitted(s, a, b.task)
     p = t["product"]
+    require(
+        p["moq"] and p["capacity"] and p["cents"] and p["spec"],
+        "本次研究未填写完整供货条件，不能报价",
+    )
     require(p["moq"] <= b.quantity <= p["capacity"], "超出起订量或供应能力")
     require(b.valid_until >= now().date(), "报价已过期")
     previous = s.rows("quote", account=aid)
@@ -150,11 +154,13 @@ def decide(aid: str, qid: str, b: Decision, s: Annotated[Store, Depends(session)
     elif b.action == "submit":
         require(q["state"] == "approved", "请先审批或查询已提交记录")
         client = provider()
+
         def check_signing():
             try:
-                policy.external(s.db,"buyer-sign")
+                policy.external(s.db, "buyer-sign")
             except policy.PolicyDenied:
-                require(False,"需启用正式模式且未暂停",403)
+                require(False, "需启用正式模式且未暂停", 403)
+
         check_signing()
         q.update(state="submitting")
         s.update("quote", qid, q)

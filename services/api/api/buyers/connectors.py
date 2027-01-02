@@ -34,7 +34,11 @@ class Search(Form):
 
 def grant(workspace, source):
     require(
-        workspace in os.getenv("BUYER_DISCOVERY_WORKSPACES", "").split(","),
+        workspace in os.getenv("BUYER_DISCOVERY_WORKSPACES", "").split(",")
+        or (
+            policy.enabled("STUDIO_MODE")
+            and os.getenv("BUYER_DISCOVERY_WORKSPACES") == "*"
+        ),
         "未启用此工作区的真实研究，请配置 BUYER_DISCOVERY_WORKSPACES",
         403,
     )
@@ -52,7 +56,11 @@ def validate(s, spec):
     s.admin()
     require(
         spec.market in spec.product.markets
-        and spec.product.capacity >= spec.product.moq,
+        and (
+            not spec.product.capacity
+            or not spec.product.moq
+            or spec.product.capacity >= spec.product.moq
+        ),
         "请确认可交付市场、起订量和供货量",
         422,
     )
@@ -128,6 +136,7 @@ def normalize(spec, raw):
             not norm(field("tender_detail_status")).startswith("awarded")
             or not field("tender_no")
             or not field("supplier_name")
+            or "no supplier" in norm(field("supplier_name"))
         ):
             return None
         if norm(spec.keyword) not in norm(

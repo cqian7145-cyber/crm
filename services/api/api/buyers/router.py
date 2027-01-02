@@ -119,6 +119,14 @@ def dashboard(s: Annotated[Store, Depends(session)], task: str = ""):
         for r in s.rows("opportunity")
         if r["account"] in accounts
     }
+    from .quality import status
+    from .analysis import STAGES
+
+    signals = {
+        (x["account"], x["data"].get("task")): x["created"]
+        for x in s.rows("activity")
+        if x["data"]["event"] in STAGES
+    }
     latest = {}
     for m in s.rows("match"):
         aid = m["account"]
@@ -140,6 +148,7 @@ def dashboard(s: Annotated[Store, Depends(session)], task: str = ""):
             label=m["data"].get("label", ""),
             stage=opportunities.get(aid, {}).get("stage", "research"),
             due=opportunities.get(aid, {}).get("due"),
+            intent_state=status(row, m["data"], signals.get((aid, m["task"]))),
             **assess(t["product"], row),
         )
     ranked = sorted(

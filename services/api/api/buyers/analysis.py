@@ -3,7 +3,8 @@
 import json
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
+from . import quality
 from typing import Literal
 
 import httpx
@@ -87,7 +88,9 @@ def infer(product, facts):
     )
     payload = {
         "product": {
-            k: clean(str(product[k])) for k in ("category", "spec", "moq", "capacity")
+            k: clean(str(product[k]))
+            for k in ("category", "spec", "moq", "capacity")
+            if product[k]
         },
         "evidence": {f["id"]: f["text"] for f in facts},
     }
@@ -130,7 +133,8 @@ def signals(s, aid, tid):
 
 def fingerprint(s, aid, task, match):
     return digest(
-        "research-v1",
+        "research-v2",
+        match["data"].get("confirmation"),
         now().date(),
         [r["id"] for r in s.rows("evidence", account=aid)],
         [r["id"] for r in signals(s, aid, task)],
@@ -169,9 +173,17 @@ def analyze(s, aid, body):
         return cached
     facts = []
 
-    def fact(text, when, source, ref=""):
+    def fact(text, when, source, ref="", record="", captured="", expires=""):
         item = dict(
-            id=f"E{len(facts) + 1}", text=clean(text), date=when, source=source, url=ref
+            id=f"E{len(facts) + 1}",
+            text=clean(text),
+            date=when,
+            source=source,
+            url=ref,
+            record=record,
+            captured=captured or now().isoformat(),
+            expires=expires
+            or (date.fromisoformat(when) + timedelta(days=90)).isoformat(),
         )
         facts.append(item)
         return item["id"]
@@ -189,6 +201,7 @@ def analyze(s, aid, body):
     fields = {
         "name": "名称",
         "entity_type": "主体类型",
+        "registration": "登记号",
         "role": "角色",
         "category": "品类",
         "outlets": "门店数",
@@ -205,7 +218,14 @@ def analyze(s, aid, body):
             for k, label in fields.items()
             if v.get(k) and v[k] != "unknown"
         )
-        fact(text, v["observed"], v["source"], v.get("reference_url") or v["url"])
+        fact(
+            text,
+            v["observed"],
+            v["source"],
+            quality.reference(v),
+            r["id"],
+            r["created"].isoformat(),
+        )
     intent = "暂无当前采购证据"
     next_step = "核实主营业务与采购渠道"
     evidence = ""
@@ -214,18 +234,39 @@ def analyze(s, aid, body):
         last = records[-1]
         event = last["event"]
         when = last["created"].date().isoformat()
-        evidence = fact(STAGES[event], when, "团队记录")
+        evidence = fact(STAGES[event], when, "团队记录", record=last["id"])
         recent = (now().date() - date.fromisoformat(when)).days <= 90
         intent = ("近期记录 · " if recent else "历史记录 · ") + STAGES[event]
         next_step = ACTIONS[event] if recent else "重新确认需求是否仍有效"
     elif row["intent"] in STAGES:
         intent = "导入声明 · " + STAGES[row["intent"]] + "（待核实）"
-        evidence = fact(intent, row["observed"], row["source"])
+        evidence = fact(intent, row["observed"], row["source"], record=e["id"])
         next_step = "核实原始询盘、日期和具体产品"
     elif row.get("trade_ref") and row["kind"] in ("sg_gebiz", "trade"):
         intent = "历史采购 · 当前需求未知"
         evidence = "E1"
         next_step = "核对采购周期、供应商和下一次招标公告"
+    state = quality.status(row, m["data"], records[-1]["created"] if records else None)
+    if state == "UNKNOWN" and not evidence:
+        next_step = f"核实是否接受新的{p['category']}供应商，确认采购规格、起订量与交期"
+    if record := m["data"].get("confirmation"):
+        intent = {
+            "WITHDRAWN": "已撤回需求",
+            "EXPIRED": "需求已过期，需复核",
+            "CONFIRMED": "团队已核实当前需求",
+        }[state]
+        evidence = fact(
+            record["excerpt"],
+            record["observed"],
+            "团队核验 · " + record["event"],
+            record["url"],
+            expires=record["expires"],
+        )
+        next_step = {
+            "WITHDRAWN": "暂停跟进",
+            "EXPIRED": "重新确认需求是否仍有效",
+            "CONFIRMED": "确认数量、交期和报价条件",
+        }[state]
     if m["data"].get("label") == "unfit":
         next_step = "已标记不匹配，暂停推进"
     gaps = [
@@ -284,6 +325,9 @@ def analyze(s, aid, body):
         findings=findings,
         warnings=warnings,
         fit=assess(p, row)["fit"],
+        intent_state=state,
+        completeness=assess(p, row)["completeness"],
+        claims=quality.claims(p, rows, facts),
     )
     s.update("match", m["id"], dict(m["data"], report=report))
     s.log(aid, "research", task=body.task, note=engine)
