@@ -463,3 +463,31 @@ def catalog_flow(api, db, w, other, monkeypatch):
                 "suggestion",
             ):
                 assert not s.scalar(sa.select(tenancy.D[k].c.id))
+
+
+@pytest.mark.parametrize("key", ["craft", "wood", "toy", "home", "industrial"])
+def test_profile_scoring_requires_observations(key):
+    from api.buyers.industries import rules
+    from api.buyers.research import Observation, assess
+
+    profile = rules(key)
+    product = dict(category="其他品类", spec="A", markets=["SG"], moq=20, capacity=50)
+    row = Observation(name="Example", observed=now().date()).model_dump(mode="json")
+    row.update(kind="sg_acra", market="SG", profile=profile, target_role="distributor")
+    initial = assess(product, row)
+    assert initial["points"]["角色"] == initial["points"]["品类"] == 0
+    observed = dict(
+        row,
+        category=profile["terms"][0],
+        role="distributor",
+        outlets=4,
+        spec="A",
+        need=30,
+        registration="001",
+        url="https://example.org/",
+    )
+    matched = assess(product, observed)
+    assert matched["points"] == profile["weights"] and matched["fit"] == 100
+    assert matched["intent"] == initial["intent"] == "unknown"
+    assert matched["rubric"] == profile["version"]
+    assert assess(product, dict(observed, need=60))["points"]["规格与起订量"] == 0

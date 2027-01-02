@@ -17,7 +17,7 @@ import Link from "next/link";
 import { StudioGate, type Auth } from "./StudioGate";
 import { CatalogPanel, type Catalog, type Item } from "./CatalogPanel";
 import { PlanPanel } from "./PlanPanel";
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useEffectEvent } from "react";
 import { Account, Board, Call, Detail, Run, save, money, stage } from "./types";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { ImportPanel } from "./ImportPanel";
@@ -125,13 +125,27 @@ function Workspace({ auth }: { auth?: Auth }) {
       await load();
     });
   }
+  const initialData = useEffectEvent(() =>
+    Promise.allSettled([call<Board>(""), call<Catalog>("/catalog")]),
+  );
   useEffect(() => {
-    if (auth)
-      run(async () => {
-        const v = await load("");
-        await refreshCatalog();
-        if (!v.accounts.length && v.member.role !== "viewer") setTab("找买家");
-      });
+    if (!auth?.space.workspace) return;
+    let live = true;
+    initialData().then(([boardResult, directory]) => {
+      if (!live) return;
+      if (boardResult.status === "rejected") {
+        setError(boardResult.reason?.message || "工作区加载失败");
+        return;
+      }
+      const v = boardResult.value;
+      setBoard(v);
+      if (directory.status === "fulfilled") setCatalog(directory.value);
+      else setError(directory.reason?.message || "商品中心加载失败");
+      if (!v.accounts.length && v.member.role !== "viewer") setTab("找买家");
+    });
+    return () => {
+      live = false;
+    };
   }, [auth?.space.workspace]);
   if (!board && auth)
     return (

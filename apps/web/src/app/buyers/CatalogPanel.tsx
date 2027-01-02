@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Image from "next/image";
 import {
   Archive,
   Boxes,
@@ -379,6 +380,9 @@ function Editor({
   const vendor = supplier ? c.suppliers.find((x) => x.id === id) : undefined;
   const item = supplier ? undefined : c.products.find((x) => x.id === id);
   const current = vendor || item;
+  // A directory refresh must never advance the version of a dirty edit.
+  const [editVersion] = useState(current?.version || 0);
+  const stale = editVersion !== (current?.version || 0);
   const edit = supplier ? admin : write;
   const [assets, setAssets] = useState(c.assets);
   const [files, setFiles] = useState(current?.assets || []);
@@ -449,7 +453,7 @@ function Editor({
           assets: files,
           name,
           category,
-          version: current?.version || 0,
+          version: editVersion,
         },
         id ? "PUT" : "POST",
       );
@@ -498,7 +502,10 @@ function Editor({
         </label>
       )}
       {thumb && (
-        <img
+        <Image
+          unoptimized
+          width={160}
+          height={112}
           alt="商品或资质图片预览"
           className="h-28 rounded-xl object-contain"
           src={thumb}
@@ -663,10 +670,15 @@ function Editor({
           )}
         </details>
       )}
+      {stale && (
+        <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-900">
+          档案已由团队更新。请复制需要保留的内容，再从列表重新打开最新版本。
+        </p>
+      )}
       <form onSubmit={submit}>
         <fieldset
           className="grid sm:grid-cols-2 gap-3 min-w-0"
-          disabled={!edit}
+          disabled={!edit || stale}
         >
           <label>
             {supplier ? "企业或工坊名称" : "商品名称"}
