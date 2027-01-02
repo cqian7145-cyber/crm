@@ -1,5 +1,7 @@
 # 跨境 B2B 主动获客、需求调研与冷邮件营销工作台（Phase 0 加固试点）
 
+> **自助 SaaS 版**　[注册登录、独立租户部署、商品找买家和证据核验](docs/studio.md) 使用 compose.studio.yml。请使用独立数据库和认证项目。
+>
 > **首次使用或升级**　先读 [Phase 0 启动与验收](docs/phase0.md)。
 >
 > **买家工作台试点**　首次使用请看 [Windows 启动、真实来源发现、AI 研究与采购图谱](docs/buyers.md)。数据库升级后打开 [/buyers](http://localhost:3000/buyers)。原有单用户 API 与新工作区的权限边界不同，多人使用前请核对部署说明。

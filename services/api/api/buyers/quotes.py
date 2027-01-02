@@ -6,10 +6,10 @@ from datetime import date
 from typing import Annotated, Literal
 
 import httpx
+from b2b_core import policy
 from fastapi import Depends
 from pydantic import Field
 
-from b2b_core import policy
 from api.esign.provider import DocuSealProvider
 
 from .research import Form

@@ -4,7 +4,6 @@ import json
 import os
 import re
 from datetime import date, timedelta
-from . import quality
 from typing import Literal
 
 import httpx
@@ -12,6 +11,7 @@ from b2b_core.public_web import get_public
 from bs4 import BeautifulSoup
 from pydantic import Field
 
+from . import quality
 from .connectors import grant
 from .research import Form, assess, domain
 from .router import blocked, match_info, present
@@ -173,9 +173,12 @@ def analyze(s, aid, body):
         return cached
     facts = []
 
-    def fact(text, when, source, ref="", record="", captured="", expires=""):
+    def fact(
+        text, when, source, ref="", record="", captured="", expires="", kind="internal"
+    ):
         item = dict(
             id=f"E{len(facts) + 1}",
+            kind=kind,
             text=clean(text),
             date=when,
             source=source,
@@ -225,6 +228,7 @@ def analyze(s, aid, body):
             quality.reference(v),
             r["id"],
             r["created"].isoformat(),
+            kind=v["kind"],
         )
     intent = "暂无当前采购证据"
     next_step = "核实主营业务与采购渠道"
@@ -285,7 +289,12 @@ def analyze(s, aid, body):
     engine = "本地规则"
     findings = []
     if body.website or body.ai:
-        s.db.rollback()
+        if s.db.info.get("studio"):
+            from .tenancy import reserve_research
+
+            reserve_research(s, aid)
+        else:
+            s.db.rollback()
         if body.website:
             try:
                 fact(
@@ -293,6 +302,7 @@ def analyze(s, aid, body):
                     now().date().isoformat(),
                     "官网摘录",
                     row["url"],
+                    kind="website",
                 )
             except Exception:
                 warnings.append("官网无法读取，未用网页推断")

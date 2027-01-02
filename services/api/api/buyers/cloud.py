@@ -1,17 +1,20 @@
 """Public SaaS entry point. Never install the operator API in this process."""
 
 import os
-from copy import copy
 from contextlib import asynccontextmanager
+from copy import copy
 from urllib.parse import urlsplit
-from fastapi import FastAPI
-from api.access import BodyLimit
+
 from b2b_core import policy
 from b2b_core.database import engine
+from fastapi import FastAPI
+
+from api.access import BodyLimit
+
+from . import planner, tenancy
 from .intelligence import router
-from . import tenancy, planner
-from .store import session
 from .provision import check
+from .store import session
 
 
 @asynccontextmanager

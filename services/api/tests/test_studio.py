@@ -4,16 +4,17 @@ import json
 import os
 import secrets
 from datetime import timedelta
+
 import httpx
 import pytest
 import sqlalchemy as sa
+from api.buyers import cloud, connectors, planner, provision, tenancy
+from api.buyers.store import T, now
+from b2b_core.database import engine, get_db
 from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
-from api.buyers import cloud, tenancy, planner, connectors, provision
-from api.buyers.store import T, now
-from b2b_core.database import engine, get_db
 
 
 @pytest.fixture
@@ -218,4 +219,58 @@ def test_no_anonymous_or_spoofed_user(monkeypatch):
             "/api/studio/me", headers={"Authorization": "Bearer " + "a" * 40}
         ).status_code
         == 401
+    )
+
+
+def test_quality_boundaries():
+    from api.buyers.quality import claims, status
+    from api.buyers.research import assess
+
+    today = now().date()
+    row = dict(
+        kind="csv",
+        market="SG",
+        name="Example",
+        target_role="distributor",
+        role="distributor",
+        category="lighting",
+        outlets=5,
+        spec="12W",
+        need=100,
+        url="https://example.org",
+        registration="ID",
+        trade_ref="",
+        address="",
+        observed=str(today),
+        intent="inquiry",
+    )
+    product = dict(
+        category="lighting", markets=["SG"], moq=20, capacity=500, spec="12W"
+    )
+    score = assess(product, row)
+    assert (
+        score["fit"] == 100
+        and score["completeness"] == 1
+        and status(row, {}) == "UNKNOWN"
+    )
+    assert assess(product, dict(row, role="importer"))["fit"] == 75
+    assert status(dict(row, kind="sg_gebiz", trade_ref="award"), {}) == "HISTORICAL"
+    assert status(row, {}, now()) == "SIGNAL"
+    assert (
+        status(
+            row,
+            {
+                "confirmation": {
+                    "event": "rfq",
+                    "expires": str(today - timedelta(days=1)),
+                }
+            },
+        )
+        == "EXPIRED"
+    )
+    fact = dict(kind="csv", source="官网摘录", text="LED lighting", id="E1")
+    assert not claims(product, [], [fact])
+    assert (
+        "lighting"
+        in claims(dict(category="照明"), [], [dict(fact, kind="website")])[0]["text"]
     )

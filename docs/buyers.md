@@ -41,7 +41,7 @@ CRM_SOURCE_GRANTS='{"sg_acra":{"reference":"Singapore Open Data Licence / ACRA",
 - 工作区管理员可开启真实查询。这里有独立的研究开关，即使原 CRM 保持 DEMO 也会查询真实来源。CRM_KILL_SWITCH=true 会阻止新的自动发现与外部研究。来源授权到期后要重新核实。可选 DATA_GOV_SG_KEY。Serper 需 serper_places 授权及 SERPER_API_KEY，支持 SG、MY 和可选 HK。搜索地域属于查询条件，入库后核对实际地址。来源不返回结果时系统不会填充演示数据。
 - 官网研究需 company_website 授权。外部分析需 buyer_ai 授权和下文的 BUYER_AI 配置。勾选后，当前企业的名称、选定业务字段、商品品类、规格、起订量和供货上限会发往模型。如同时勾选官网，还会发送截取并做基础脱敏的网页文本。脱敏不能保证消除所有个人信息，先核实处理授权。模型必须逐字引用输入证据，结论作为待核实假设，服务异常或引用校验失败时显示本地结果。外部费用以服务商账单为准，工作台账本不会自动扣算。
 - 单人部署可将 BUYER_LEGACY_WORKSPACE 设为唯一工作区 ID。旧版「客户发现」选择已完成或部分完成的真实任务，点「关联买家工作台」。也可从「自动发现」选择旧任务。仅接收来源授权仍匹配且研究来源为 LIVE 的线索。核实市场和商品再确认导入。管理员可打开原线索、手动同步匹配结论、阶段和待办日期到原备注。拒绝跟进会将已关联的原线索设为 DISQUALIFIED。旧库已拒绝的记录不会参与推荐。跨库权限隔离要求见下文。
-- 只读连通性检查可在安装锁定依赖后运行 `$env:PYTHONPATH='packages/core;services/api'` 和 `python scripts/buyer_source_probe.py`。该脚本直接发起两个固定公开查询，不读取客户名单，不写入数据库。回退到 0015 将删除计划与运行记录。回退到 0013 以下会删除整个买家工作区，务必先备份。
+- 只读连通性检查可在安装锁定依赖后运行 `$env:PYTHONPATH='packages/core;services/api'` 和 `python scripts/buyer_source_probe.py`。该脚本直接发起四个固定公开查询，不读取客户名单，不写入数据库。回退到 0015 将删除计划与运行记录。回退到 0013 以下会删除整个买家工作区，务必先备份。
 
 **共用部署边界**　上面的本地试点命令启动原有单用户 API。多人环境请将 API 启动入口改为 `uvicorn api.buyers.app:app --host 0.0.0.0 --port 8000`，只向前端开放该服务，关闭旧库导入，仅暴露 /buyers、页面静态资源和 /api/buyers，启用 HTTPS，限制内部数据库端口。旧 /api 路由没有随本次改造获得多租户隔离。正式开放前还要做权限和隐私复核、密钥轮换、数据保留与删除演练。
 

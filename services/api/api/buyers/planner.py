@@ -1,16 +1,19 @@
 """Bounded product discovery. Every network call has a durable, cancellable lease."""
 
+import re
 from datetime import timedelta
+from math import ceil
 from typing import Annotated, Literal
 from uuid import uuid4
-import re
+
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
+
 from . import connectors as c
-from .tenancy import D, bind, membership, audit
-from .store import Store, Member, session, digest, now, require, T
-from .research import Form, Product, Batch, collect
+from .research import Batch, Form, Product, collect
+from .store import Member, Store, T, digest, now, require, session
+from .tenancy import D, audit, bind, membership
 
 router = APIRouter(prefix="/api/buyers/plans")
 Access = Annotated[Store, Depends(session)]
@@ -220,7 +223,14 @@ def work(db, w):
             keyword=step["keyword"],
             market="SG",
             product=plan.product,
-            limit=min(30, plan.limit - data["count"]),
+            # Reserve a share for each remaining source, even when the first one is prolific.
+            limit=min(
+                30,
+                ceil(
+                    (plan.limit - data["count"])
+                    / (len(data["steps"]) - len(data["results"]))
+                ),
+            ),
         )
         pairs, stats = c.scan(spec, step["page"], set())
         result.update(scanned=stats["scanned"], filtered=stats["filtered"])
@@ -249,7 +259,7 @@ def work(db, w):
     fresh = []
     for key, item in pairs:
         if key not in seen:
-            fresh.append((key, item))
+            fresh.append((key, dict(item, target_role=plan.role)))
             seen.add(key)
     if fresh:
         try:

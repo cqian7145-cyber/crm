@@ -152,6 +152,8 @@ def assess(p, row):
         and p["moq"] <= qty <= p["capacity"]
         else 0,
     }
+    if row.get("target_role"):
+        points["角色"] = 25 if row["role"] == row["target_role"] else 0
     age = (now().date() - date.fromisoformat(row["observed"])).days
     complete = sum(
         bool(v)
@@ -177,7 +179,7 @@ def assess(p, row):
         "intent": row["intent"],
         "priority": score >= 90 and confidence >= 0.8,
         "age": age,
-        "rubric": "fit-v1",
+        "rubric": "target-v2" if row.get("target_role") else "fit-v1",
     }
 
 

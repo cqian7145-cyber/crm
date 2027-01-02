@@ -3,10 +3,12 @@
 from datetime import date, timedelta
 from typing import Literal
 from urllib.parse import urlencode
+
 from pydantic import Field
+
+from .connectors import DATASETS
 from .research import Form, domain, norm
 from .store import now, require
-from .connectors import DATASETS
 
 
 class Confirmation(Form):
@@ -20,7 +22,7 @@ class Confirmation(Form):
 
 
 def confirm(s, aid, body):
-    from .router import match_info, blocked
+    from .router import blocked, match_info
 
     s.admin()
     require(not blocked(s, s.get("account", aid)), "禁止跟进", 403)
@@ -94,9 +96,25 @@ def claims(product, rows, facts):
                 )
             )
     for fact in facts:
-        if fact["source"] == "官网摘录":
-            word = norm(product["category"])
-            match = len(word) >= 2 and word in norm(fact["text"])
+        if fact["kind"] == "website":
+            term = norm(product["category"])
+            aliases = {
+                "照明": "lighting",
+                "灯具": "lighting",
+                "美甲灯": "nail lamp",
+                "储能": "energy storage",
+                "家具": "furniture",
+                "光伏": "solar",
+            }
+            word = next(
+                (
+                    t
+                    for t in (term, aliases.get(term, ""))
+                    if len(t) >= 2 and t in norm(fact["text"])
+                ),
+                "",
+            )
+            match = bool(word)
             result.append(
                 dict(
                     field="官网品类",

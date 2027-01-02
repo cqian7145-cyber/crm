@@ -119,8 +119,8 @@ def dashboard(s: Annotated[Store, Depends(session)], task: str = ""):
         for r in s.rows("opportunity")
         if r["account"] in accounts
     }
-    from .quality import status
     from .analysis import STAGES
+    from .quality import status
 
     signals = {
         (x["account"], x["data"].get("task")): x["created"]
@@ -327,12 +327,17 @@ QUESTIONS = {
 }
 
 
-def proposal(row, sku):
+def proposal(row, sku, *, allow_provider=True):
     # The optional model sees controlled features only. It cannot supply copy or recipients.
     choice = "volume" if row["role"] in ("importer", "distributor") else "channel"
     engine = "rules"
     url = os.getenv("BUYER_AI_URL", "")
-    if url and os.getenv("BUYER_AI_KEY") and os.getenv("BUYER_AI_MODEL"):
+    if (
+        allow_provider
+        and url
+        and os.getenv("BUYER_AI_KEY")
+        and os.getenv("BUYER_AI_MODEL")
+    ):
         try:
             response = httpx.post(
                 url,
@@ -406,7 +411,11 @@ def activity(aid: str, b: Action, s: Annotated[Store, Depends(session)]):
         elif ev == "draft":
             require(data.get("label") == "fit", "需先人工确认匹配")
             data["draft"] = dict(
-                **proposal(e["data"], t["product"]["sku"]),
+                **proposal(
+                    e["data"],
+                    t["product"]["sku"],
+                    allow_provider=not s.db.info.get("studio"),
+                ),
                 id=digest(now(), m["id"]),
                 evidence=e["id"],
                 approved=False,

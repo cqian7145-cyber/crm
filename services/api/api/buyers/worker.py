@@ -2,10 +2,12 @@
 
 import logging
 import time
+
 import sqlalchemy as sa
-from b2b_core.database import engine, SessionLocal
-from .provision import check
+from b2b_core.database import SessionLocal, engine
+
 from .planner import work
+from .provision import check
 
 
 def main():

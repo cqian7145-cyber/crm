@@ -2,9 +2,8 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field
-
 from fastapi import Depends
+from pydantic import Field
 
 from . import analysis, bridge, discovery, network, quality
 from .connectors import Search
@@ -128,6 +127,7 @@ def supplement(aid: str, body: Supplement, s: Workspace):
         source="人工核实",
         kind="supplement",
         origin=e["id"],
+        target_role=e["data"].get("target_role"),
     )
     batch = Batch(
         request_id=digest("supplement", aid, body.model_dump(), row["observed"]),

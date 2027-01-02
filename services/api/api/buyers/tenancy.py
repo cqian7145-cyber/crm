@@ -4,17 +4,18 @@ import os
 import secrets
 from datetime import timedelta
 from typing import Annotated, Literal
-from uuid import uuid4, UUID
+from uuid import UUID, uuid4
 
 import httpx
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy.orm import Session
 from b2b_core.database import get_db
 from b2b_core.studio_schema import studio_tables
+from fastapi import APIRouter, Depends, Request
 from pydantic import Field
-from .store import Member, Store, now, require, digest
+from sqlalchemy.orm import Session
+
 from .research import Form
+from .store import Member, Store, digest, now, require
 
 D = studio_tables(sa.MetaData())
 W, M, I, A = (D[k] for k in ("workspace", "membership", "invite", "audit"))
@@ -251,3 +252,21 @@ def remove(uid: str, s: Access):
     audit(s.db, w, s.m.user, "remove", uid)
     s.db.commit()
     return {"ok": True}
+
+
+def reserve_research(s, aid):
+    """Charge the request, not just successful completions. Commit before external I/O."""
+    limit = D["limit"]
+    key = "research-" + now().date().isoformat()
+    used = s.db.scalar(sa.select(limit.c.used).where(s.scope(limit), limit.c.id == key))
+    require((used or 0) < 30, "已达到每日 30 次外部研究上限", 429)
+    if used is None:
+        s.db.execute(limit.insert().values(workspace=s.m.workspace, id=key, used=1))
+    else:
+        s.db.execute(
+            limit.update()
+            .where(s.scope(limit), limit.c.id == key)
+            .values(used=used + 1)
+        )
+    audit(s.db, s.m.workspace, s.m.user, "research.requested", aid)
+    s.db.commit()

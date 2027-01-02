@@ -444,7 +444,12 @@ export function IntelligencePanel({
                             查看导入原记录
                           </button>
                         ) : (
-                          "团队内部记录"
+                          <a
+                            className="underline"
+                            href={"#activity-" + f.record}
+                          >
+                            查看团队原始记录
+                          </a>
                         )}{" "}
                         · 无外部核验链接
                       </div>
