@@ -39,7 +39,14 @@ def provision(db, password):
         )
         rights = (
             "SELECT, INSERT"
-            if table in ("studio_audit", "studio_workspace")
+            if table
+            in (
+                "studio_audit",
+                "studio_workspace",
+                "studio_revision",
+                "studio_supply",
+                "studio_suggestion",
+            )
             else "SELECT, INSERT, UPDATE, DELETE"
         )
         sql(f"GRANT {rights} ON {table} TO {ROLE}")

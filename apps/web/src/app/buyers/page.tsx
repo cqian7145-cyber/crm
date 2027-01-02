@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { StudioGate, type Auth } from "./StudioGate";
+import { CatalogPanel, type Catalog, type Item } from "./CatalogPanel";
 import { PlanPanel } from "./PlanPanel";
 import { useRef, useState, useEffect } from "react";
 import { Account, Board, Call, Detail, Run, save, money, stage } from "./types";
@@ -39,6 +40,11 @@ function Workspace({ auth }: { auth?: Auth }) {
   const token = useRef("");
   const [board, setBoard] = useState<Board>();
   const [task, setTask] = useState("");
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [item, setItem] = useState<Item>();
+  const refreshCatalog = async () => {
+    setCatalog(await call<Catalog>("/catalog"));
+  };
   const [tab, setTab] = useState("客户");
   const [selected, setSelected] = useState<{ a: Account; d: Detail }>();
   const [filter, setFilter] = useState("");
@@ -123,6 +129,7 @@ function Workspace({ auth }: { auth?: Auth }) {
     if (auth)
       run(async () => {
         const v = await load("");
+        await refreshCatalog();
         if (!v.accounts.length && v.member.role !== "viewer") setTab("找买家");
       });
   }, [auth?.space.workspace]);
@@ -183,6 +190,7 @@ function Workspace({ auth }: { auth?: Auth }) {
               onClick={() =>
                 run(async () => {
                   await load(task, selected?.a.id);
+                  if (auth) await refreshCatalog();
                 })
               }
             >
@@ -242,6 +250,7 @@ function Workspace({ auth }: { auth?: Auth }) {
           <nav aria-label="买家工作台" className="buyer-tabs">
             {[
               "客户",
+              ...(auth ? ["商品中心"] : []),
               ...(auth ? (write ? ["找买家"] : []) : admin ? ["自动发现"] : []),
               ...(write ? ["导入"] : []),
               "观察",
@@ -258,8 +267,30 @@ function Workspace({ auth }: { auth?: Auth }) {
             ))}
           </nav>
           <Swap id={tab} className="space-y-4">
+            {auth &&
+              tab === "商品中心" &&
+              (catalog ? (
+                <CatalogPanel
+                  call={call}
+                  run={run}
+                  catalog={catalog}
+                  admin={admin}
+                  write={write}
+                  refresh={refreshCatalog}
+                  search={(x) => {
+                    setItem(x);
+                    change("找买家");
+                  }}
+                />
+              ) : (
+                <Press onClick={() => run(refreshCatalog)}>加载商品中心</Press>
+              ))}
             {auth && write && tab === "找买家" && (
               <PlanPanel
+                item={item}
+                catalog={catalog}
+                select={setItem}
+                key={item?.revision || "manual"}
                 call={call}
                 run={run}
                 open={async (id) => {

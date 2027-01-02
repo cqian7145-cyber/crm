@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
 from . import connectors as c
+from .industries import rules
 from .research import Batch, Form, Product, collect
 from .store import Member, Store, T, digest, now, require, session
 from .tenancy import D, audit, bind, membership
@@ -44,6 +45,8 @@ class Plan(Form):
     limit: Literal[10, 20, 50] = 10
     keyword: str = Field(default="", max_length=48, pattern=r"^[A-Za-z0-9 &.+/-]*$")
     places: bool = False
+    revision: str = ""
+    industry: str = ""
 
 
 class Start(Plan):
@@ -58,8 +61,26 @@ def proposal(s, body):
         "请检查产能、起订量及市场（首期支持新加坡）",
         422,
     )
-    word = body.keyword or next(
-        (v for k, v in TERMS.items() if k in p.category), p.category
+    if body.revision:
+        revision = D["revision"]
+        item = s.db.scalar(
+            sa.select(revision.c.data).where(
+                s.scope(revision), revision.c.id == body.revision
+            )
+        )
+        require(item, "商品版本不可见", 404)
+        require(
+            all(item[k] == v for k, v in p.model_dump().items())
+            and item["industry"] == body.industry,
+            "商品内容与版本不一致，请重新选择",
+        )
+    profile = rules(body.industry) if body.industry else {}
+    if profile:
+        require(body.role in profile["buyers"], "请选择模板支持的渠道", 422)
+    word = (
+        body.keyword
+        or (profile["terms"][0] if profile else "")
+        or next((v for k, v in TERMS.items() if k in p.category), p.category)
     )
     require(
         re.fullmatch(r"[A-Za-z0-9 &.+/-]{2,48}", word),
@@ -73,7 +94,11 @@ def proposal(s, body):
         except HTTPException:
             missing.append(c.NAMES[src])
             continue
-        term = word + " " + ROLES[body.role] if src == "serper_places" else word
+        term = (
+            word + " " + profile.get("buyers", ROLES)[body.role]
+            if src == "serper_places"
+            else word
+        )
         steps.append(
             dict(source=src, name=c.NAMES[src], keyword=term, grant=digest(ref), page=0)
         )
@@ -83,11 +108,15 @@ def proposal(s, body):
     remaining = plan["cap"] - plan["used"]
     return dict(
         steps=steps,
+        profile=profile,
         missing=missing,
         remaining=remaining,
         places_calls=sum(x["source"] == "serper_places" for x in steps),
         preview=digest(
-            body.model_dump(exclude={"preview", "request_id"}), steps, remaining
+            body.model_dump(exclude={"preview", "request_id"}),
+            steps,
+            remaining,
+            profile,
         ),
     )
 
@@ -130,7 +159,15 @@ def create(body: Start, s: Access):
         s.db.execute(L.insert().values(workspace=s.m.workspace, id=key, used=1))
     else:
         s.db.execute(L.update().where(s.scope(L), L.c.id == key).values(used=used + 1))
-    data = dict(spec=spec, steps=plan["steps"], results=[], seen=[], count=0, attempt=0)
+    data = dict(
+        spec=spec,
+        profile=plan["profile"],
+        steps=plan["steps"],
+        results=[],
+        seen=[],
+        count=0,
+        attempt=0,
+    )
     s.db.execute(
         J.insert().values(
             workspace=s.m.workspace,
@@ -158,6 +195,8 @@ def jobs(s: Access):
             state=r.state,
             created=r.created,
             sku=r.data["spec"]["product"]["sku"],
+            revision=r.data["spec"].get("revision", ""),
+            industry=r.data.get("profile", {}).get("name", ""),
             count=r.data["count"],
             results=r.data["results"],
             total=len(r.data["steps"]),
@@ -256,10 +295,27 @@ def work(db, w):
         seen.update(
             db.scalars(sa.select(a.c.identity).where(s.scope(a), a.c.owner != uid))
         )
+    profile = data.get("profile", {})
     fresh = []
     for key, item in pairs:
+        searchable = " ".join(
+            item.get(k, "") for k in ("name", "category", "description")
+        ).casefold()
+        if any(t.casefold() in searchable for t in profile.get("exclude", [])):
+            result["excluded"] = result.get("excluded", 0) + 1
+            continue
         if key not in seen:
-            fresh.append((key, dict(item, target_role=plan.role)))
+            fresh.append(
+                (
+                    key,
+                    dict(
+                        item,
+                        target_role=plan.role,
+                        profile=profile,
+                        revision=plan.revision,
+                    ),
+                )
+            )
             seen.add(key)
     if fresh:
         try:

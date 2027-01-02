@@ -128,6 +128,8 @@ def supplement(aid: str, body: Supplement, s: Workspace):
         kind="supplement",
         origin=e["id"],
         target_role=e["data"].get("target_role"),
+        profile=e["data"].get("profile", {}),
+        revision=e["data"].get("revision", ""),
     )
     batch = Batch(
         request_id=digest("supplement", aid, body.model_dump(), row["observed"]),

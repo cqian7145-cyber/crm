@@ -1,6 +1,6 @@
 # 跨境 B2B 主动获客、需求调研与冷邮件营销工作台（Phase 0 加固试点）
 
-> **自助 SaaS 版**　[注册登录、独立租户部署、商品找买家和证据核验](docs/studio.md) 使用 compose.studio.yml。请使用独立数据库和认证项目。
+> **自助 SaaS 版**　[注册登录、独立租户部署、商品找买家和证据核验](docs/studio.md) 使用 compose.studio.yml。[商品中心、图片识别与贵阳首发行业模板](docs/catalog.md) 已接入自助版。请使用独立数据库和认证项目。
 >
 > **首次使用或升级**　先读 [Phase 0 启动与验收](docs/phase0.md)。
 >

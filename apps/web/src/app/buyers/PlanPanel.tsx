@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Press } from "@/components/ui/motion";
 import { Call, Run } from "./types";
+import { TemplateDetails, type Item, type Catalog } from "./CatalogPanel";
 import { Search } from "lucide-react";
 type Preview = {
   steps: { name: string; keyword: string; page: number }[];
@@ -11,6 +12,8 @@ type Preview = {
 };
 type Job = {
   id: string;
+  industry: string;
+  revision: string;
   sku: string;
   created: string;
   state: string;
@@ -21,6 +24,7 @@ type Job = {
     error?: string;
     source: string;
     accepted: number;
+    excluded?: number;
     scanned?: number;
   }[];
 };
@@ -33,14 +37,25 @@ const labels: Record<string, string> = {
   cancelled: "已取消",
 };
 export function PlanPanel({
+  item,
+  catalog,
+  select,
   call,
   run,
   open,
 }: {
+  item?: Item;
+  catalog?: Catalog;
+  select: (x: Item | undefined) => void;
   call: Call;
   run: Run;
   open: (id: string) => Promise<void>;
 }) {
+  const [industry, setIndustry] = useState(item?.industry || "");
+  const profile = catalog?.templates[industry];
+  const [keyword, setKeyword] = useState(
+    item?.keywords[0] || profile?.terms[0] || "",
+  );
   const [plan, setPlan] = useState<Preview>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState("");
@@ -88,16 +103,29 @@ export function PlanPanel({
               limit: +v("limit"),
               places: f.has("places"),
               keyword: v("keyword"),
-              product: {
-                sku: v("sku"),
-                category: v("category"),
-                spec: v("spec"),
-                moq: v("moq") ? +v("moq") : null,
-                capacity: v("capacity") ? +v("capacity") : null,
-                cents: v("price") ? Math.round(+v("price") * 100) : null,
-                currency: v("currency"),
-                markets: ["SG"],
-              },
+              industry,
+              revision: item?.revision || "",
+              product: item
+                ? {
+                    sku: item.sku,
+                    category: item.category,
+                    spec: item.spec,
+                    capacity: item.capacity,
+                    moq: item.moq,
+                    cents: item.cents,
+                    currency: item.currency,
+                    markets: item.markets,
+                  }
+                : {
+                    sku: v("sku"),
+                    category: v("category"),
+                    spec: v("spec"),
+                    moq: v("moq") ? +v("moq") : null,
+                    capacity: v("capacity") ? +v("capacity") : null,
+                    cents: v("price") ? Math.round(+v("price") * 100) : null,
+                    currency: v("currency"),
+                    markets: ["SG"],
+                  },
             };
             run(async () => {
               if (!plan) {
@@ -116,55 +144,157 @@ export function PlanPanel({
           }}
         >
           <div className="grid sm:grid-cols-2 gap-3">
-            <label>
-              商品名或 SKU
-              <input name="sku" placeholder="例如 L12 工程筒灯" required />
+            <label className="sm:col-span-2">
+              从商品中心选择
+              <select
+                value={item?.revision || ""}
+                onChange={(ev) =>
+                  select(
+                    catalog?.products.find(
+                      (x) => x.revision === ev.target.value,
+                    ),
+                  )
+                }
+              >
+                <option value="">临时搜索，手动输入</option>
+                {item &&
+                  !catalog?.products.some(
+                    (x) => x.revision === item.revision,
+                  ) && (
+                    <option value={item.revision}>
+                      {item.name} · 历史 v{item.version}
+                    </option>
+                  )}
+                {catalog?.products.map((x) => (
+                  <option key={x.id} value={x.revision}>
+                    {x.name} · {x.sku} · v{x.version}
+                  </option>
+                ))}
+              </select>
             </label>
+            {item ? (
+              <p className="sm:col-span-2">
+                {item.category} · {item.spec || "规格未知"} · 供货量{" "}
+                {item.capacity ?? "待核实"}
+              </p>
+            ) : (
+              <>
+                <label>
+                  商品名或 SKU
+                  <input name="sku" placeholder="例如 L12 工程筒灯" required />
+                </label>
+                <label>
+                  经营品类
+                  <input name="category" placeholder="例如 照明" required />
+                </label>
+                <label>
+                  关键规格（选填）
+                  <input name="spec" placeholder="如 12W · 4000K" />
+                </label>
+              </>
+            )}
             <label>
-              经营品类
-              <input name="category" placeholder="例如 照明" required />
-            </label>
-            <label>
-              关键规格（选填）
-              <input name="spec" placeholder="如 12W · 4000K" />
+              行业模板
+              <select
+                disabled={!!item}
+                value={industry}
+                onChange={(e) => {
+                  setIndustry(e.target.value);
+                  setKeyword(
+                    catalog?.templates[e.target.value]?.terms[0] || "",
+                  );
+                }}
+              >
+                <option value="">通用</option>
+                {Object.entries(catalog?.templates || {}).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               英文搜索词（可选）
-              <input name="keyword" maxLength={48} placeholder="如 lighting" />
+              <input
+                name="keyword"
+                list="searchTerms"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                maxLength={48}
+                placeholder="如 lighting"
+              />
+              <datalist id="searchTerms">
+                {Array.from(
+                  new Set([
+                    ...(item?.keywords || []),
+                    ...(profile?.terms || []),
+                  ]),
+                ).map((term) => (
+                  <option key={term} value={term} />
+                ))}
+              </datalist>
             </label>
-            <details className="sm:col-span-2">
-              <summary>供货条件（选填，未确定货源也能搜索）</summary>
-              <div className="grid sm:grid-cols-2 gap-3">
-                <label>
-                  起订量
-                  <input name="moq" type="number" min={1} />
-                </label>
-                <label>
-                  最大交付量
-                  <input name="capacity" type="number" min={1} />
-                </label>
-                <label>
-                  参考单价
-                  <input name="price" type="number" min="0.01" step=".01" />
-                </label>
-                <label>
-                  币种
-                  <select name="currency">
-                    <option>USD</option>
-                    <option>SGD</option>
-                    <option>CNY</option>
-                  </select>
-                </label>
+            {profile && (
+              <div className="sm:col-span-2">
+                <TemplateDetails profile={profile} />
               </div>
-            </details>
+            )}
+            {!item && (
+              <details className="sm:col-span-2">
+                <summary>供货条件（选填，未确定货源也能搜索）</summary>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label>
+                    起订量
+                    <input name="moq" type="number" min={1} />
+                  </label>
+                  <label>
+                    最大交付量
+                    <input name="capacity" type="number" min={1} />
+                  </label>
+                  <label>
+                    参考单价
+                    <input name="price" type="number" min="0.01" step=".01" />
+                  </label>
+                  <label>
+                    币种
+                    <select name="currency">
+                      <option>USD</option>
+                      <option>SGD</option>
+                      <option>CNY</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+            )}
             <label>
               目标买家
-              <select name="role">
-                <option value="distributor">经销商</option>
-                <option value="importer">进口商</option>
-                <option value="store">门店</option>
-                <option value="hq">连锁总部</option>
-                <option value="school">培训机构</option>
+              <select name="role" key={industry}>
+                {profile ? (
+                  Object.entries(profile.buyers).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {
+                        (
+                          {
+                            distributor: "经销商",
+                            importer: "进口商",
+                            store: "门店",
+                            hq: "总部",
+                            school: "培训机构",
+                          } as Record<string, string>
+                        )[k]
+                      }{" "}
+                      · {v}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="distributor">经销商</option>
+                    <option value="importer">进口商</option>
+                    <option value="store">门店</option>
+                    <option value="hq">连锁总部</option>
+                    <option value="school">培训机构</option>
+                  </>
+                )}
               </select>
             </label>
             <label>
@@ -216,7 +346,8 @@ export function PlanPanel({
         {jobs.map((j) => (
           <div key={j.id} className="mt-3 border-t pt-3 space-y-2">
             <b>
-              {j.sku} · {labels[j.state]}
+              {j.sku} · {j.industry}{" "}
+              {j.revision && "· " + j.revision.slice(0, 8)} · {labels[j.state]}
             </b>
             <p>
               {new Date(j.created).toLocaleString()} · 已入库 {j.count} 家
@@ -224,7 +355,8 @@ export function PlanPanel({
             {j.results.map((r, i) => (
               <div key={i}>
                 <p>
-                  {r.source} · {r.error || "检查 " + r.scanned + " 条"}
+                  {r.source} {r.excluded ? "· 排除 " + r.excluded + " 条" : ""}{" "}
+                  · {r.error || "检查 " + r.scanned + " 条"}
                 </p>
                 {r.task && (
                   <Press onClick={() => run(() => open(r.task!))}>

@@ -283,6 +283,7 @@ def analyze(s, aid, body):
         ]
         if not row[k]
     ]
+    gaps.extend(row.get("profile", {}).get("review", []))
     if row["role"] == "unknown":
         gaps.append("采购角色")
     warnings = []

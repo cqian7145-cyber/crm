@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import sqlalchemy as sa
+from b2b_core.catalog_schema import catalog_tables
 from b2b_core.database import get_db
 from b2b_core.studio_schema import studio_tables
 from fastapi import APIRouter, Depends, Request
@@ -18,6 +19,7 @@ from .research import Form
 from .store import Member, Store, digest, now, require
 
 D = studio_tables(sa.MetaData())
+D.update(catalog_tables(D["workspace"].metadata))
 W, M, I, A = (D[k] for k in ("workspace", "membership", "invite", "audit"))
 router = APIRouter(prefix="/api/studio")
 Database = Annotated[Session, Depends(get_db)]

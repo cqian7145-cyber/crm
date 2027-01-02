@@ -11,7 +11,7 @@ from fastapi import FastAPI
 
 from api.access import BodyLimit
 
-from . import planner, tenancy
+from . import catalog, planner, tenancy
 from .intelligence import router
 from .provision import check
 from .store import session
@@ -46,6 +46,7 @@ app.add_middleware(BodyLimit)
 app.dependency_overrides[session] = tenancy.cloud_session
 app.include_router(tenancy.router)
 app.include_router(planner.router)
+app.include_router(catalog.router)
 # Old scheduled searches require a static membership file. Never expose those handlers.
 public = copy(router)
 public.routes = []

@@ -154,6 +154,18 @@ def assess(p, row):
     }
     if row.get("target_role"):
         points["角色"] = 25 if row["role"] == row["target_role"] else 0
+    profile = row.get("profile")
+    if profile:
+        # Only an observed buyer category can earn category points.
+        terms = {
+            norm(t) for t in [*profile["terms"], *profile["aliases"], profile["name"]]
+        }
+        if terms.intersection(norm(v) for v in row["category"].split("|")):
+            points["品类"] = 30
+        points = {
+            key: profile["weights"][key] if value else 0
+            for key, value in points.items()
+        }
     age = (now().date() - date.fromisoformat(row["observed"])).days
     complete = sum(
         bool(v)
@@ -179,7 +191,11 @@ def assess(p, row):
         "intent": row["intent"],
         "priority": score >= 90 and confidence >= 0.8,
         "age": age,
-        "rubric": "target-v2" if row.get("target_role") else "fit-v1",
+        "rubric": profile["version"]
+        if profile
+        else "target-v2"
+        if row.get("target_role")
+        else "fit-v1",
     }
 
 
@@ -344,6 +360,8 @@ def collect(s, b, *, prepared=None, commit=True):
         )
     info = {
         "product": product,
+        "revision": rows[0][1].get("revision", ""),
+        "profile": rows[0][1].get("profile", {}),
         "version": digest(product)[:12],
         "hash": fingerprint,
         "source": b.source,
